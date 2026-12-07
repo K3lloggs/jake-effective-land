@@ -109,6 +109,18 @@ to fly to it and open its detail page. Zoomed out, lots are dots; from zoom 17 i
 - Street-level photos: every detail page links to Google Street View. To show the photo inside the detail page,
   add a Google Maps API key (Street View Static API enabled) under Assumptions.
 
+## The side panel
+
+It opens simple: search, a collapsed **Filters** row, a collapsed **Insights** row, and the **Lots** list filling the rest.
+Each collapsed row shows a summary of what it holds, so nothing is hidden without a trace.
+
+- Click a section header to open or close it.
+- Drag the bar at the bottom of an open section to set its height; double-click that bar to fit it to its content.
+- Drag the dotted grip at the right of a header to reorder the sections (desktop only).
+- Drag the panel's right edge to set its width, 300 to 760 px. The map controls and map padding follow it.
+- Everything is remembered per browser. **Assumptions → Reset panel layout** puts it back to the default.
+- On a phone the panel is a bottom sheet: sections still collapse and resize, reorder and width drag are off.
+
 ## Buyers (who to sell a lot to)
 
 Each lot's detail panel has a **Buyers** tab listing the five builders most likely to buy it.

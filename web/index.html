@@ -372,6 +372,56 @@ h3,.byd h4{font-family:var(--body);font-size:11px;font-weight:700;letter-spacing
 </style>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+/* ---------- Panel: starts simple, opens on demand, resizable and reorderable ---------- */
+:root{--panelw:430px}
+.wrap{width:var(--panelw);bottom:auto;max-height:calc(100vh - 20px);gap:8px}
+.wrap.tall{bottom:10px}
+body.side-hid .wrap{transform:translateX(calc(-1 * (var(--panelw) + 30px)))}
+.mapctl{left:calc(var(--panelw) + 20px);max-width:calc(100vw - var(--panelw) - 40px)}
+.wrap>#q{flex:0 0 auto;width:100%;min-width:0}
+.wsz{position:absolute;top:14px;right:-6px;width:12px;bottom:14px;cursor:ew-resize;z-index:12;border-radius:6px}
+.wsz:hover{background:rgba(255,255,255,.14)}
+body.resizing{user-select:none}
+
+#panes{display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0}
+.pane{display:flex;flex-direction:column;min-height:0;overflow:hidden;position:relative;
+  background:rgba(255,255,255,.045);border:1px solid var(--hair);border-radius:var(--r2);box-shadow:var(--glass-hi)}
+.pane.drag{opacity:.55;outline:1px dashed var(--hair2);outline-offset:-1px}
+.paneh{display:flex;align-items:center;gap:2px;flex:none;padding-right:4px}
+.panet{all:unset;box-sizing:border-box;cursor:pointer;flex:1;min-width:0;display:flex;align-items:center;gap:8px;
+  padding:9px 4px 9px 10px;font-size:12.5px;font-weight:700;color:var(--ink2)}
+.panet:hover{color:var(--ink)} .pane.open .panet{color:var(--ink)}
+.chev{flex:none;width:10px;color:var(--ink3);font-style:normal;transition:transform .18s;font-size:13px;line-height:1}
+.pane.open .chev{transform:rotate(90deg)}
+.pinfo{flex:1;min-width:0;font-weight:500;font-size:11.5px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.pane.open .pinfo{opacity:.55}
+.pgrip{all:unset;box-sizing:border-box;cursor:grab;flex:none;padding:8px 5px;color:var(--ink3);font-size:10px;line-height:1;letter-spacing:-3px;touch-action:none}
+.pgrip:hover{color:var(--ink)} .pgrip:active{cursor:grabbing}
+.paneb{display:none;min-height:0;overflow:auto;padding:0 9px 9px}
+.pane.open>.paneb{display:block}
+.pane.open>.paneb.pbf{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pane.open>.paneb.list{display:flex;flex-direction:column;padding:0 4px 4px}
+.pbf .kbd{display:block;flex:1 1 100%;margin:0;font-size:10.5px;color:var(--ink3);text-align:center;opacity:.8}
+.pbf #fClear{flex:none}
+.pres{display:none;height:10px;flex:none;cursor:ns-resize;position:relative;touch-action:none}
+.pane.open>.pres{display:block}
+.pres::after{content:"";position:absolute;left:50%;bottom:3px;width:26px;height:3px;margin-left:-13px;border-radius:3px;background:rgba(255,255,255,.16)}
+.pres:hover::after{background:rgba(255,255,255,.45)}
+
+@media (max-width:800px){
+  .wrap{width:auto;height:auto;max-height:78dvh;bottom:6px}
+  .wrap.tall{height:78dvh}
+  .grab{order:0} .wrap>#q{order:1} .wrap header.top{order:2} #panes{order:3}
+  .mapctl{left:8px;max-width:none}
+  .pgrip,.wsz,.pbf .kbd{display:none}
+  .wrap .pane>.paneh{order:0} .wrap .pane>.paneb,.wrap .pane>.paneb.list{order:1} .wrap .pane>.pres{order:2}
+  .wrap .pane .stats{display:grid;grid-template-columns:repeat(2,1fr)}
+  .panet{padding:13px 4px 13px 12px;font-size:14px} .pinfo{font-size:12.5px}
+  .pres{height:16px} .pres::after{width:40px;height:4px;margin-left:-20px;background:rgba(255,255,255,.3)}
+  body.dopen .wrap,body.side-hid .wrap{transform:translateY(115%)}
+}
+</style>
 </head>
 <body>
 <div id="map" aria-label="Map of lots"></div>
@@ -380,7 +430,8 @@ h3,.byd h4{font-family:var(--body);font-size:11px;font-weight:700;letter-spacing
   <div class="seg" id="segBase" role="group" aria-label="Map style"></div>
   <div class="legend"><span><i style="background:#27c07d"></i>Prime</span><span><i style="background:#4aa8ff"></i>Strong</span><span><i style="background:#f0a020"></i>Maybe</span><span><i style="background:#8c98a3"></i>Pass</span><span><i style="border:2px solid #f0524f;width:6px;height:6px"></i>Tax lien</span></div>
 </div>
-<div class="wrap">
+<div class="wrap" id="wrap">
+  <div class="wsz" id="wsz" title="Drag to set the panel width"></div>
   <button class="grab" id="grab" type="button" aria-label="Show or hide the list"><i></i><span id="grabText">Lots</span></button>
   <header class="top">
     <div class="brand">
@@ -395,23 +446,39 @@ h3,.byd h4{font-family:var(--body);font-size:11px;font-weight:700;letter-spacing
     </div>
   </header>
 
-  <section class="stats" id="stats"></section>
+  <input class="search" id="q" type="search" placeholder="Search address, owner or OPA number" aria-label="Search">
 
-  <section class="glass controls">
-    <input class="search" id="q" type="search" placeholder="Search address, owner or OPA number" aria-label="Search">
-    <div class="seg" id="segZip" role="group" aria-label="Zip code"></div>
-    <div class="seg" id="segTier" role="group" aria-label="Tier"></div>
-    <label class="chk"><input type="checkbox" id="fPrivate" checked> Private owners only</label>
-    <label class="chk"><input type="checkbox" id="fFour"> 4 units only</label>
-    <label class="chk"><input type="checkbox" id="fTel"> Has phone / email</label>
-    <label class="chk"><input type="checkbox" id="fView"> Only lots in map view</label>
-    <span class="kbd"><kbd>/</kbd> search <kbd>↑</kbd><kbd>↓</kbd> move <kbd>Enter</kbd> open <kbd>Esc</kbd> close</span>
-  </section>
+  <div class="panes" id="panes">
+    <section class="pane" id="pane-filters">
+      <div class="paneh"><button class="panet" type="button" aria-expanded="false" aria-controls="paneb-filters"><i class="chev">&rsaquo;</i>Filters<span class="pinfo" id="infoFilters"></span></button><button class="pgrip" type="button" title="Drag to reorder" aria-label="Reorder the Filters section">&#8942;&#8942;</button></div>
+      <div class="paneb pbf" id="paneb-filters">
+        <div class="seg" id="segZip" role="group" aria-label="Zip code"></div>
+        <div class="seg" id="segTier" role="group" aria-label="Tier"></div>
+        <label class="chk"><input type="checkbox" id="fPrivate" checked> Private owners only</label>
+        <label class="chk"><input type="checkbox" id="fFour"> 4 units only</label>
+        <label class="chk"><input type="checkbox" id="fTel"> Has phone / email</label>
+        <label class="chk"><input type="checkbox" id="fView"> Only lots in map view</label>
+        <button class="btn sm" id="fClear" type="button">Clear filters</button>
+        <span class="kbd"><kbd>/</kbd> search <kbd>&uarr;</kbd><kbd>&darr;</kbd> move <kbd>Enter</kbd> open <kbd>Esc</kbd> close</span>
+      </div>
+      <div class="pres" title="Drag to resize, double-click to fit"></div>
+    </section>
 
-  <section class="glass list">
-    <div class="head" id="head"></div>
-    <div id="rows"></div>
-  </section>
+    <section class="pane" id="pane-insights">
+      <div class="paneh"><button class="panet" type="button" aria-expanded="false" aria-controls="paneb-insights"><i class="chev">&rsaquo;</i>Insights<span class="pinfo" id="infoInsights"></span></button><button class="pgrip" type="button" title="Drag to reorder" aria-label="Reorder the Insights section">&#8942;&#8942;</button></div>
+      <div class="paneb" id="paneb-insights"><section class="stats" id="stats"></section></div>
+      <div class="pres" title="Drag to resize, double-click to fit"></div>
+    </section>
+
+    <section class="pane open" id="pane-lots">
+      <div class="paneh"><button class="panet" type="button" aria-expanded="true" aria-controls="paneb-lots"><i class="chev">&rsaquo;</i>Lots<span class="pinfo" id="infoLots"></span></button><button class="pgrip" type="button" title="Drag to reorder" aria-label="Reorder the Lots section">&#8942;&#8942;</button></div>
+      <div class="paneb list" id="paneb-lots">
+        <div class="head" id="head"></div>
+        <div id="rows"></div>
+      </div>
+      <div class="pres" title="Drag to resize, double-click to fit"></div>
+    </section>
+  </div>
 
 </div>
 
@@ -458,7 +525,7 @@ const sameOwner=p=>P.filter(x=>x.owner===p.owner&&x.mzip===p.mzip).map(x=>x.id);
 
 let MAP=null,NOVIEW=false;
 const MOB=()=>matchMedia('(max-width:800px)').matches,TOUCH=matchMedia('(hover:none)').matches;
-function pads(right,v){if(MOB())return {paddingTopLeft:[24,70],paddingBottomRight:[24,Math.round(innerHeight*(document.body.classList.contains('dopen')?.64:.2))]};return {paddingTopLeft:[document.body.classList.contains('side-hid')?30:460,v],paddingBottomRight:[right,v]}}
+function pads(right,v){if(MOB())return {paddingTopLeft:[24,70],paddingBottomRight:[24,Math.round(innerHeight*(document.body.classList.contains('dopen')?.64:.2))]};return {paddingTopLeft:[document.body.classList.contains('side-hid')?30:PL.w+30,v],paddingBottomRight:[right,v]}}
 function sheet(open){document.body.classList.toggle('sheet-open',!!open)}
 function filtered(){
   const q=F.q.trim().toLowerCase();
@@ -493,6 +560,10 @@ function render(listOnly){
   const liens=rs.filter(r=>r.lien).length;
   const M=n=>n>=1e6?'$'+(n/1e6).toFixed(2)+'M':money(n);
   $('#grabText').textContent=a.length.toLocaleString()+' lots · '+prime+' prime · '+four+' four-unit';
+  const act=[F.zip!=='All'&&F.zip,F.tier!=='All'&&TIER_NAME[F.tier],F.priv&&'private owners',F.four&&'4-unit',F.tel&&'has contact',F.inview&&'in map view',F.q&&'"'+F.q+'"'].filter(Boolean);
+  $('#infoFilters').textContent=act.length?act.join(' · '):'All lots';
+  $('#infoInsights').textContent=money(med)+' median · '+liens+' liens';
+  $('#infoLots').textContent=a.length.toLocaleString()+' of '+P.length;
   $('#stats').innerHTML=[
     ['Lots',a.length.toLocaleString()+'<span class="muted" style="font-size:12px"> /'+P.length+'</span>',''],
     ['Prime',prime,'up'],['4-unit',four,'am'],['Med target',money(med),''],['Open all prime',M(openSum),''],['Liens',liens,liens?'am':'']
@@ -607,14 +678,52 @@ function openSettings(){
     <section><h3>Street photos</h3><label class="field">Google Maps API key (optional)<input id="sGkey" value="${esc(S.gkey||'')}" placeholder="Needs the Street View Static API enabled"></label>
       <p class="note">With a key, each lot's detail page shows a street-level photo. Without one you still get the satellite map and a one-click link to Street View. The key is stored only in this browser.</p>
     </section>
-    <div class="rowf"><button class="btn primary" id="sSave">Apply</button><button class="btn" id="sReset">Reset to defaults</button></div>
+    <div class="rowf"><button class="btn primary" id="sSave">Apply</button><button class="btn" id="sReset">Reset to defaults</button><button class="btn" id="sLayout">Reset panel layout</button></div>
   </div>`;
   d.querySelector('#sSave').onclick=()=>{S={ppu:+$('#sPpu').value||DEFAULTS.ppu,lienPpu:+$('#sLien').value||DEFAULTS.lienPpu,openPct:Math.max(30,Math.min(100,+$('#sOpen').value||70)),rule:$('#sRule').value,sender:$('#sSender').value.trim(),phone:$('#sPhone').value.trim(),email:$('#sEmail').value.trim(),gkey:$('#sGkey').value.trim()};save('jel.settings',S);rescore();render();hide();toast('Assumptions applied')};
+  d.querySelector('#sLayout').onclick=()=>{resetPanel();toast('Panel layout reset')};
   d.querySelector('#sReset').onclick=()=>{S=Object.assign({},DEFAULTS,{sender:S.sender,phone:S.phone,email:S.email,gkey:S.gkey});save('jel.settings',S);rescore();render();openSettings()};
   show(d);
 }
 function show(d){hide(true);d.classList.add('on');d.setAttribute('aria-hidden','false');$('#scrim').classList.toggle('on',d.id!=='drawer');document.body.classList.toggle('dopen',d.id==='drawer');sheet(false);d.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>hide());const b=d.querySelector('.dbody');if(b)b.scrollTop=0;}
 function hide(keep){document.body.classList.remove('dopen');clearBuyerMap();document.querySelectorAll('.drawer').forEach(d=>{d.classList.remove('on');d.setAttribute('aria-hidden','true')});if(!keep)$('#scrim').classList.remove('on');}
+// ---------- panel layout: collapse, resize, reorder
+const PANES=['filters','insights','lots'],PDEF={open:{filters:false,insights:false,lots:true},h:{},order:PANES.slice(),w:430};
+const PL=Object.assign({},PDEF,load('jel.panel',{}));
+PL.order=PANES.filter(k=>PL.order.includes(k)).sort((a,b)=>PL.order.indexOf(a)-PL.order.indexOf(b));
+function applyPanel(){
+  document.documentElement.style.setProperty('--panelw',PL.w+'px');
+  PL.order.forEach((k,i)=>{const el=$('#pane-'+k);if(!el)return;const open=!!PL.open[k];
+    el.style.order=i;el.classList.toggle('open',open);
+    el.querySelector('.panet').setAttribute('aria-expanded',open?'true':'false');
+    el.style.flex=!open?'0 0 auto':PL.h[k]?'0 0 '+PL.h[k]+'px':(k==='lots'?'1 1 auto':'0 0 auto');});
+  $('#wrap').classList.toggle('tall',!!PL.open.lots&&!PL.h.lots);
+}
+function savePanel(){save('jel.panel',PL);if(MAP)setTimeout(()=>MAP.invalidateSize(),60)}
+function drag(e,move){e.preventDefault();document.body.classList.add('resizing');
+  const up=()=>{document.body.classList.remove('resizing');removeEventListener('pointermove',move);removeEventListener('pointerup',up);savePanel()};
+  addEventListener('pointermove',move);addEventListener('pointerup',up);}
+function paneResize(e,k){const el=$('#pane-'+k),h0=el.getBoundingClientRect().height,y0=e.clientY;
+  drag(e,ev=>{PL.h[k]=Math.max(80,Math.min(Math.round(innerHeight*.8),Math.round(h0+ev.clientY-y0)));applyPanel()});}
+function paneDrag(e,k){const el=$('#pane-'+k);el.classList.add('drag');
+  drag(e,ev=>{const mids=PL.order.map(x=>{const r=$('#pane-'+x).getBoundingClientRect();return r.top+r.height/2});
+    let to=mids.findIndex(m=>ev.clientY<m);if(to<0)to=PL.order.length-1;
+    const from=PL.order.indexOf(k);if(to!==from){PL.order.splice(from,1);PL.order.splice(to,0,k);applyPanel()}});
+  addEventListener('pointerup',()=>el.classList.remove('drag'),{once:true});}
+function wirePanel(){
+  for(const k of PANES){const el=$('#pane-'+k);if(!el)continue;
+    el.querySelector('.panet').onclick=()=>{PL.open[k]=!PL.open[k];applyPanel();savePanel()};
+    el.querySelector('.pgrip').onpointerdown=e=>{if(!MOB())paneDrag(e,k)};
+    const r=el.querySelector('.pres');
+    r.onpointerdown=e=>paneResize(e,k);
+    r.ondblclick=()=>{delete PL.h[k];applyPanel();savePanel()};}
+  $('#wsz').onpointerdown=e=>{const x0=e.clientX,w0=PL.w;drag(e,ev=>{PL.w=Math.max(300,Math.min(760,Math.round(w0+ev.clientX-x0)));applyPanel()})};
+  $('#fClear').onclick=()=>{F.q='';F.zip='All';F.tier='All';F.priv=true;F.four=false;F.tel=false;F.inview=false;
+    $('#q').value='';$('#fPrivate').checked=true;$('#fFour').checked=false;$('#fTel').checked=false;$('#fView').checked=false;SEL=0;render()};
+  applyPanel();
+}
+function resetPanel(){Object.assign(PL,JSON.parse(JSON.stringify(PDEF)));applyPanel();savePanel()}
+
 // ---------- map
 let OUT={},SELID=null,SHAPES=new Map(),GP=null,GD=null,BASE='hybrid',TILES={};
 const TCOL={A:'#27c07d',B:'#4aa8ff',C:'#f0a020',D:'#8c98a3',P:'#5f6e7a'};
@@ -838,6 +947,7 @@ $('#btnExport').onclick=async()=>{
   const c=csv();if(!c.n){toast('Nothing to export with these filters');return}
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([c.text],{type:'text/csv'}));a.download='jake-land-outreach-'+new Date().toISOString().slice(0,10)+'.csv';a.click();URL.revokeObjectURL(a.href);toast(c.n+' lots exported');
 };
+wirePanel();
 fetch('data/parcels.json').then(r=>r.json()).then(async d=>{P=d;OUT=await fetch('data/outlines.json').then(r=>r.ok?r.json():{}).catch(()=>({}));await syncServer();rescore();initMap();render(true);drawMap(true);loadBuyers()}).catch(()=>{$('#rows').innerHTML='<div class="empty">Could not load data/parcels.json. Start the app with: python server.py</div>'});
 </script>
 </body>
