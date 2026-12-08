@@ -397,9 +397,12 @@ body.resizing{user-select:none}
 .pane.open .chev{transform:rotate(90deg)}
 .pinfo{flex:1;min-width:0;font-weight:500;font-size:11.5px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
 .pane.open .pinfo{opacity:.55}
+.pfill{all:unset;box-sizing:border-box;cursor:pointer;flex:none;padding:7px 6px;color:var(--ink3);font-size:13px;line-height:1}
+.pfill:hover{color:var(--ink)} .pane.filled .pfill{color:var(--ink);background:rgba(255,255,255,.12);border-radius:7px}
 .pgrip{all:unset;box-sizing:border-box;cursor:grab;flex:none;padding:8px 5px;color:var(--ink3);font-size:10px;line-height:1;letter-spacing:-3px;touch-action:none}
 .pgrip:hover{color:var(--ink)} .pgrip:active{cursor:grabbing}
-.paneb{display:none;min-height:0;overflow:auto;padding:0 9px 9px}
+.wrap .pane>.paneb{display:none}
+.paneb{min-height:0;overflow:auto;padding:0 9px 9px}
 .pane.open>.paneb{display:block}
 .pane.open>.paneb.pbf{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pane.open>.paneb.list{display:flex;flex-direction:column;padding:0 4px 4px}
@@ -451,7 +454,7 @@ body.resizing{user-select:none}
 
   <div class="panes" id="panes">
     <section class="pane" id="pane-filters">
-      <div class="paneh"><button class="panet" type="button" aria-expanded="false" aria-controls="paneb-filters"><i class="chev">&rsaquo;</i>Filters<span class="pinfo" id="infoFilters"></span></button><button class="pgrip" type="button" title="Drag to reorder" aria-label="Reorder the Filters section">&#8942;&#8942;</button></div>
+      <div class="paneh"><button class="panet" type="button" aria-expanded="false" aria-controls="paneb-filters"><i class="chev">&rsaquo;</i>Filters<span class="pinfo" id="infoFilters"></span></button><button class="pfill" type="button" title="Fill the panel with this section" aria-label="Fill the panel with Filters">&#8661;</button><button class="pgrip" type="button" title="Drag to reorder" aria-label="Reorder the Filters section">&#8942;&#8942;</button></div>
       <div class="paneb pbf" id="paneb-filters">
         <div class="seg" id="segZip" role="group" aria-label="Zip code"></div>
         <div class="seg" id="segTier" role="group" aria-label="Tier"></div>
@@ -466,13 +469,13 @@ body.resizing{user-select:none}
     </section>
 
     <section class="pane" id="pane-insights">
-      <div class="paneh"><button class="panet" type="button" aria-expanded="false" aria-controls="paneb-insights"><i class="chev">&rsaquo;</i>Insights<span class="pinfo" id="infoInsights"></span></button><button class="pgrip" type="button" title="Drag to reorder" aria-label="Reorder the Insights section">&#8942;&#8942;</button></div>
+      <div class="paneh"><button class="panet" type="button" aria-expanded="false" aria-controls="paneb-insights"><i class="chev">&rsaquo;</i>Insights<span class="pinfo" id="infoInsights"></span></button><button class="pfill" type="button" title="Fill the panel with this section" aria-label="Fill the panel with Insights">&#8661;</button><button class="pgrip" type="button" title="Drag to reorder" aria-label="Reorder the Insights section">&#8942;&#8942;</button></div>
       <div class="paneb" id="paneb-insights"><section class="stats" id="stats"></section></div>
       <div class="pres" title="Drag to resize, double-click to fit"></div>
     </section>
 
     <section class="pane open" id="pane-lots">
-      <div class="paneh"><button class="panet" type="button" aria-expanded="true" aria-controls="paneb-lots"><i class="chev">&rsaquo;</i>Lots<span class="pinfo" id="infoLots"></span></button><button class="pgrip" type="button" title="Drag to reorder" aria-label="Reorder the Lots section">&#8942;&#8942;</button></div>
+      <div class="paneh"><button class="panet" type="button" aria-expanded="true" aria-controls="paneb-lots"><i class="chev">&rsaquo;</i>Lots<span class="pinfo" id="infoLots"></span></button><button class="pfill" type="button" title="Fill the panel with this section" aria-label="Fill the panel with Lots">&#8661;</button><button class="pgrip" type="button" title="Drag to reorder" aria-label="Reorder the Lots section">&#8942;&#8942;</button></div>
       <div class="paneb list" id="paneb-lots">
         <div class="head" id="head"></div>
         <div id="rows"></div>
@@ -706,13 +709,17 @@ function hide(keep){document.body.classList.remove('dopen');clearBuyerMap();docu
 const PANES=['filters','insights','lots'],PDEF={open:{filters:false,insights:false,lots:true},h:{},order:PANES.slice(),w:430};
 const PL=Object.assign({},PDEF,load('jel.panel',{}));
 PL.order=PANES.filter(k=>PL.order.includes(k)).sort((a,b)=>PL.order.indexOf(a)-PL.order.indexOf(b));
+function growPane(){const free=PL.order.filter(k=>PL.open[k]&&!PL.h[k]);
+  return free.length?(free.includes('lots')?'lots':free[free.length-1]):null;}
 function applyPanel(){
   document.documentElement.style.setProperty('--panelw',PL.w+'px');
+  const grow=growPane(),only=PL.order.filter(k=>PL.open[k]).length===1;
   PL.order.forEach((k,i)=>{const el=$('#pane-'+k);if(!el)return;const open=!!PL.open[k];
     el.style.order=i;el.classList.toggle('open',open);
     el.querySelector('.panet').setAttribute('aria-expanded',open?'true':'false');
-    el.style.flex=!open?'0 0 auto':PL.h[k]?'0 0 '+PL.h[k]+'px':(k==='lots'?'1 1 auto':'0 0 auto');});
-  $('#wrap').classList.toggle('tall',!!PL.open.lots&&!PL.h.lots);
+    el.style.flex=!open?'0 0 auto':PL.h[k]?'0 0 '+PL.h[k]+'px':(k===grow?'1 1 auto':'0 0 auto');
+    el.classList.toggle('filled',k===grow&&open&&only);});
+  $('#wrap').classList.toggle('tall',!!grow);
 }
 function savePanel(){save('jel.panel',PL);if(MAP)setTimeout(()=>MAP.invalidateSize(),60)}
 function drag(e,move){e.preventDefault();document.body.classList.add('resizing');
@@ -728,6 +735,8 @@ function paneDrag(e,k){const el=$('#pane-'+k);el.classList.add('drag');
 function wirePanel(){
   for(const k of PANES){const el=$('#pane-'+k);if(!el)continue;
     el.querySelector('.panet').onclick=()=>{PL.open[k]=!PL.open[k];applyPanel();savePanel()};
+    el.querySelector('.pfill').onclick=()=>fillPane(k);
+    el.querySelector('.panet').ondblclick=()=>fillPane(k);
     el.querySelector('.pgrip').onpointerdown=e=>{if(!MOB())paneDrag(e,k)};
     const r=el.querySelector('.pres');
     r.onpointerdown=e=>paneResize(e,k);
@@ -737,7 +746,13 @@ function wirePanel(){
     $('#q').value='';$('#fPrivate').checked=true;$('#fFour').checked=false;$('#fTel').checked=false;$('#fView').checked=false;SEL=0;render()};
   applyPanel();
 }
-function resetPanel(){Object.assign(PL,JSON.parse(JSON.stringify(PDEF)));applyPanel();savePanel()}
+function fillPane(k){
+  const filled=PL.open[k]&&!PL.h[k]&&PL.order.every(x=>x===k||!PL.open[x]);
+  if(filled&&PL.prev){PL.open=PL.prev.open;PL.h=PL.prev.h;PL.prev=null;}
+  else{PL.prev={open:Object.assign({},PL.open),h:Object.assign({},PL.h)};
+       PL.open={};PL.order.forEach(x=>{PL.open[x]=(x===k)});PL.h={};}
+  applyPanel();savePanel();if(MAP)setTimeout(()=>MAP.invalidateSize(),220);}
+function resetPanel(){Object.assign(PL,JSON.parse(JSON.stringify(PDEF)));PL.prev=null;applyPanel();savePanel()}
 
 // ---------- map
 let OUT={},SELID=null,SHAPES=new Map(),GP=null,GD=null,BASE='hybrid',TILES={};
