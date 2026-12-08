@@ -80,7 +80,7 @@ def api_lot(b):
         s = load()
         for i in b.get("ids") or [b["id"]]:
             lot = s["lots"].setdefault(i, {})
-            lot.update({k: v for k, v in (b.get("patch") or {}).items() if k in ("status", "lien")})
+            lot.update({k: v for k, v in (b.get("patch") or {}).items() if k in ("status", "lien", "watch")})
             if b.get("log"): lot.setdefault("log", []).append({"t": now(), **b["log"]})
         save(s)
     return {"ok": True}

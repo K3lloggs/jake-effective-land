@@ -81,6 +81,10 @@ h1 b{background:var(--accent);color:var(--accent-ink);padding:2px 7px;margin-rig
 .tag.lien{background:var(--bad-bg);color:var(--bad)} .tag.asm{background:var(--mid-bg);color:var(--mid)}
 .dot{display:block;width:7px;height:7px;border-radius:50%;background:var(--hair2)}
 .dot.s-queued{background:var(--mid)} .dot.s-sent{background:var(--warn)} .dot.s-replied{background:var(--good)} .dot.s-dead{background:var(--bad)}
+.c-dot{display:flex;flex-direction:column;align-items:center;gap:5px}
+.star{cursor:pointer;font-size:13px;line-height:1;color:rgba(255,255,255,.17);transition:color .12s,transform .1s}
+.star:hover{color:var(--ink2);transform:scale(1.2)} .star.on{color:var(--warn)}
+.x.star-btn{font-size:15px;color:var(--ink3)} .x.star-btn:hover{color:var(--ink2)} .x.star-btn.on{color:var(--warn);border-color:rgba(246,196,113,.45)}
 .dot[data-log]{box-shadow:0 0 0 2px rgba(255,255,255,.3)}
 .dot.s-emailed,.dot.s-called,.dot.s-voicemail{background:var(--warn)} .dot.s-interested,.dot.s-callback{background:var(--good)} .dot.s-wrong,.dot.s-dnc{background:var(--bad)}
 .desk{position:fixed;inset:0;z-index:30;background:var(--bg);display:none;flex-direction:column}
@@ -153,7 +157,7 @@ textarea.letter{width:100%;min-height:230px;border:1px solid var(--hair2);backgr
   .stats{grid-template-columns:repeat(3,1fr)} .stats .wide{grid-column:1/-1}
   .kbd{display:none}
   .head{display:none}
-  .row{grid-template-columns:50px 1fr 1fr 1fr 12px;row-gap:4px;padding:8px 10px;height:auto}
+  .row{grid-template-columns:50px 1fr 1fr 1fr 16px;row-gap:4px;padding:8px 10px;height:auto}
   .row .c-addr{grid-column:2/5;flex-wrap:wrap} .row .c-score{grid-row:1/3} .row .c-dot{grid-column:5;grid-row:1}
   .row .c-bb,.row .c-st{display:none}
   .row .r{text-align:left}
@@ -177,7 +181,7 @@ body.side-hid .wrap{transform:translateX(-450px)}
 .wrap #rows{flex:1;overflow:auto}
 .wrap .head{display:flex;gap:4px;align-items:center;height:26px;padding:0 8px;letter-spacing:.06em}
 .wrap .head button{width:auto;padding:2px 6px}
-.wrap .row{display:grid;grid-template-columns:46px minmax(0,1fr) 9px;gap:8px;align-items:center;height:auto;padding:6px 8px}
+.wrap .row{display:grid;grid-template-columns:46px minmax(0,1fr) 15px;gap:8px;align-items:center;height:auto;padding:6px 8px}
 .wrap .row .c-score{grid-row:auto} .wrap .row .c-dot{grid-column:auto;grid-row:auto}
 .row .l1{display:flex;gap:6px;align-items:baseline;white-space:nowrap;overflow:hidden}
 .row .l1 .a1{flex:0 1 auto;min-width:0} .row .l1 .tgt{margin-left:auto;font-weight:600;font-size:12.5px}
@@ -407,6 +411,8 @@ body.resizing{user-select:none}
 .pane.open>.paneb{display:block}
 .pane.open>.paneb.pbf{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pane.open>.paneb.list{display:flex;flex-direction:column;padding:0 4px 4px}
+#wrows{flex:1;overflow:auto}
+#wrows .note .star{display:inline;font-size:12px;cursor:default}
 .pbf .kbd{display:block;flex:1 1 100%;margin:0;font-size:10.5px;color:var(--ink3);text-align:center;opacity:.8}
 .pbf #fClear{flex:none}
 .pres{display:none;height:10px;flex:none;cursor:ns-resize;position:relative;touch-action:none}
@@ -451,7 +457,7 @@ body.resizing{user-select:none}
     </div>
   </header>
 
-  <input class="search" id="q" type="search" placeholder="Search address, owner or OPA number" aria-label="Search">
+  <input class="search" id="q" type="search" placeholder="Search address, owner, phone or OPA number" aria-label="Search">
 
   <div class="panes" id="panes">
     <section class="pane" id="pane-filters">
@@ -463,8 +469,9 @@ body.resizing{user-select:none}
         <label class="chk"><input type="checkbox" id="fFour"> 4 units only</label>
         <label class="chk"><input type="checkbox" id="fTel"> Has phone / email</label>
         <label class="chk"><input type="checkbox" id="fView"> Only lots in map view</label>
+        <label class="chk"><input type="checkbox" id="fWatch"> <span id="fWatchN">Watchlist</span></label>
         <button class="btn sm" id="fClear" type="button">Clear filters</button>
-        <span class="kbd"><kbd>/</kbd> search <kbd>&uarr;</kbd><kbd>&darr;</kbd> move <kbd>Enter</kbd> open <kbd>Esc</kbd> close</span>
+        <span class="kbd"><kbd>/</kbd> search <kbd>&uarr;</kbd><kbd>&darr;</kbd> move <kbd>Enter</kbd> open <kbd>w</kbd> watch <kbd>Esc</kbd> close</span>
       </div>
       <div class="pres" title="Drag to resize, double-click to fit"></div>
     </section>
@@ -472,6 +479,12 @@ body.resizing{user-select:none}
     <section class="pane" id="pane-insights">
       <div class="paneh"><button class="panet" type="button" aria-expanded="false" aria-controls="paneb-insights"><i class="chev">&rsaquo;</i>Insights<span class="pinfo" id="infoInsights"></span></button><button class="pfill" type="button" title="Fill the panel with this section" aria-label="Fill the panel with Insights">&#8661;</button><button class="pgrip" type="button" title="Drag to reorder" aria-label="Reorder the Insights section">&#8942;&#8942;</button></div>
       <div class="paneb" id="paneb-insights"><section class="stats" id="stats"></section></div>
+      <div class="pres" title="Drag to resize, double-click to fit"></div>
+    </section>
+
+    <section class="pane" id="pane-watch">
+      <div class="paneh"><button class="panet" type="button" aria-expanded="false" aria-controls="paneb-watch"><i class="chev">&rsaquo;</i>Watching<span class="pinfo" id="infoWatch"></span></button><button class="pfill" type="button" title="Fill the panel with this section" aria-label="Fill the panel with Watching">&#8661;</button><button class="pgrip" type="button" title="Drag to reorder" aria-label="Reorder the Watching section">&#8942;&#8942;</button></div>
+      <div class="paneb list" id="paneb-watch"><div id="wrows"></div></div>
       <div class="pres" title="Drag to resize, double-click to fit"></div>
     </section>
 
@@ -507,8 +520,15 @@ function load(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==nul
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 let S=Object.assign({},DEFAULTS,load('jel.settings',{}));
 let ST=load('jel.state',{});
-const F={q:'',zip:'All',tier:'All',priv:true,four:false,tel:false,inview:false,sort:'score',dir:-1};
+const F={q:'',zip:'All',tier:'All',priv:true,four:false,tel:false,inview:false,watch:false,sort:'score',dir:-1};
 let SEL=0,VIEW=[];
+const watched=id=>!!(ST[id]||{}).watch;
+function toggleWatch(id){const on=!watched(id);setLot(id,{watch:on});render();toast(on?'Added to watchlist':'Removed from watchlist');
+  if(SELID===id&&$('#drawer').classList.contains('on'))openParcel(id,true);}
+const dig=s=>String(s||'').replace(/\D/g,'');
+const phoneQ=q=>{let d=dig(q);if(d.length===11&&d[0]==='1')d=d.slice(1);   // a pasted +1
+  return d.length>=7&&!/[a-z]/i.test(q)?d:null;};
+const lotPhones=p=>p.contacts?(p.contacts.phones||[]).map(h=>dig(h.number)):[];
 const edge=(p,r)=>r.units&&r.spread!=null?r.spread:null;   // profit room: what builders pay nearby minus our target bid
 const kdol=n=>(n<0?'-':'+')+'$'+Math.round(Math.abs(n)/1000)+'k';
 const COLS=[['score','Score',''],['target','Target',''],['edge','Profit',''],['units','Units',''],['area','Lot',''],['mv','Resale',''],['addr','Address','']];
@@ -537,7 +557,7 @@ const MOB=()=>matchMedia('(max-width:800px)').matches,TOUCH=matchMedia('(hover:n
 function pads(right,v){if(MOB())return {paddingTopLeft:[24,70],paddingBottomRight:[24,Math.round(innerHeight*(document.body.classList.contains('dopen')?.64:.2))]};return {paddingTopLeft:[document.body.classList.contains('side-hid')?30:PL.w+30,v],paddingBottomRight:[right,v]}}
 function sheet(open){document.body.classList.toggle('sheet-open',!!open)}
 function filtered(){
-  const q=F.q.trim().toLowerCase();
+  const q=F.q.trim().toLowerCase(),qd=phoneQ(F.q);
   let a=P.filter(p=>{
     const r=R.get(p.id);
     if(F.zip!=='All'&&p.zip!==F.zip)return false;
@@ -545,7 +565,9 @@ function filtered(){
     if(F.tier!=='All'&&r.tier!==F.tier)return false;
     if(F.four&&r.units!==4)return false;
     if(F.tel&&!p.contacts)return false;
-    if(q&&!(p.addr.toLowerCase().includes(q)||p.owner.toLowerCase().includes(q)||p.id.includes(q)||(p.contacts&&JSON.stringify(p.contacts).toLowerCase().includes(q))))return false;
+    if(F.watch&&!watched(p.id))return false;
+    if(q&&!(p.addr.toLowerCase().includes(q)||p.owner.toLowerCase().includes(q)||p.id.includes(qd||q)
+      ||(p.contacts&&(qd?lotPhones(p).some(d=>d.includes(qd)):JSON.stringify(p.contacts).toLowerCase().includes(q)))))return false;
     if(F.inview&&!NOVIEW&&MAP&&p.lat&&!MAP.getBounds().contains([p.lat,p.lng]))return false;
     return true;
   });
@@ -568,8 +590,19 @@ function render(listOnly){
   const cnt={A:0,B:0,C:0,D:0};rs.forEach(r=>{if(cnt[r.tier]!=null)cnt[r.tier]++});const tot=Math.max(1,cnt.A+cnt.B+cnt.C+cnt.D);
   const liens=rs.filter(r=>r.lien).length;
   const M=n=>n>=1e6?'$'+(n/1e6).toFixed(2)+'M':money(n);
+  const W=P.filter(p=>watched(p.id)).sort((x,y)=>R.get(y.id).score-R.get(x.id).score),nw=W.length;
+  $('#infoWatch').textContent=nw?nw+' lot'+(nw>1?'s':''):'none yet';
+  $('#wrows').innerHTML=nw?W.map(p=>{const r=R.get(p.id),s=(ST[p.id]||{}).status||'';
+    return `<button class="row" data-id="${p.id}">
+      <div><span class="pill t-${r.tier}">${r.score}<small>${r.tier}</small></span></div>
+      <div class="c-main"><div class="l1"><span class="a1">${esc(p.addr)}</span><span class="tgt num">${r.units?money(r.target):'—'}</span></div>
+        <div class="l2 num">${r.units}u · ${r.resale?'sells ~$'+Math.round(r.resale/1000)+'k':'no price'}${s?' · '+esc(STATUS[s]):''}</div>
+        <div class="l3">${esc(p.name)}${p.contacts?` · <span class="num up">${esc((phonesOf(p)[0]||{}).number||emailOf(p)||'')}</span>`:''}</div></div>
+      <div class="c-dot"><span class="star on" data-watch="${p.id}" role="button" tabindex="-1" title="Remove from watchlist">&#9733;</span></div>
+    </button>`}).join(''):'<div class="note" style="padding:10px 8px">Nothing here yet. Click the <span class="star on">&#9733;</span> on any lot, or press <kbd>w</kbd> with one selected.</div>';
+  $('#fWatchN').textContent=nw?'Watchlist ('+nw+')':'Watchlist';
   $('#grabText').textContent=a.length.toLocaleString()+' lots · '+prime+' prime · '+four+' four-unit';
-  const act=[F.zip!=='All'&&F.zip,F.tier!=='All'&&TIER_NAME[F.tier],F.priv&&'private owners',F.four&&'4-unit',F.tel&&'has contact',F.inview&&'in map view',F.q&&'"'+F.q+'"'].filter(Boolean);
+  const act=[F.zip!=='All'&&F.zip,F.tier!=='All'&&TIER_NAME[F.tier],F.priv&&'private owners',F.four&&'4-unit',F.tel&&'has contact',F.inview&&'in map view',F.watch&&'watchlist',F.q&&'"'+F.q+'"'].filter(Boolean);
   $('#infoFilters').textContent=act.length?act.join(' · '):'All lots';
   $('#infoInsights').textContent=money(med)+' median · '+liens+' liens';
   $('#infoLots').textContent=a.length.toLocaleString()+' of '+P.length;
@@ -579,18 +612,28 @@ function render(listOnly){
   ].map(x=>`<div class="stat"><div class="l">${x[0]}</div><div class="v ${x[2]}">${x[1]}</div></div>`).join('')+
   `<div class="stat wide"><div class="l">Tier depth</div><div class="depth">${['A','B','C','D'].map(k=>`<i class="${k}" style="width:${cnt[k]/tot*100}%"></i>`).join('')}</div><div class="dl">${['A','B','C','D'].map(k=>`<span>${TIER_NAME[k]} ${cnt[k]}</span>`).join('')}</div></div>`;
   $('#head').innerHTML='<span>Sort</span>'+COLS.map(c=>`<div class="${c[2]}">${c[0]?`<button type="button" data-sort="${c[0]}" class="${F.sort===c[0]?'on':''}">${c[1]}${F.sort===c[0]?(F.dir<0?' ▼':' ▲'):''}</button>`:c[1]}</div>`).join('');
+  let hit='';const qd=phoneQ(F.q);
+  if(qd&&BUILDERS&&BUILDERS.length){
+    for(const b of BUILDERS){const h=(b.phones||[]).find(x=>dig(x.number||x).includes(qd));
+      if(!h)continue;
+      hit=`<div class="box" style="margin:6px 4px 8px"><div style="font-weight:700;font-size:13px">${esc(b.name)} <span class="tag" style="background:var(--buy-bg);color:var(--buy)">Buyer</span></div>
+        <div class="note" style="margin-top:3px">That number is ${esc(h.number||h)}${h.person?', '+esc(h.person):''}. Buys ${b.median_units?b.median_units+'-unit projects':'land'}${b.median_land_price?' around '+kmoney(b.median_land_price):''}${b.acq_12m?' · '+b.acq_12m+' lots in 12 mo':''}${b.last_activity?' · last active '+esc(b.last_activity):''}.</div></div>`;
+      break;}}
   VIEW=a;if(SEL>=a.length)SEL=0;if(SELID){const si=a.findIndex(p=>p.id===SELID);if(si>=0)SEL=si}
-  $('#rows').innerHTML=a.length?a.map((p,i)=>{const r=R.get(p.id),s=(ST[p.id]||{}).status||'',e=edge(p,r),nlog=((ST[p.id]||{}).log||[]).length;
+  $('#rows').innerHTML=hit+(a.length?a.map((p,i)=>{const r=R.get(p.id),s=(ST[p.id]||{}).status||'',e=edge(p,r),nlog=((ST[p.id]||{}).log||[]).length;
     return `<button class="row${p.id===SELID?' sel':''}" data-id="${p.id}" data-i="${i}">
       <div class="c-score"><span class="pill t-${r.tier}">${r.score}<small>${r.tier}</small></span></div>
       <div class="c-main"><div class="l1"><span class="a1">${esc(p.addr)}</span>${r.tags.filter(t=>t!=='Public owner').slice(0,2).map(t=>`<span class="tag ${t==='Tax lien'?'lien':t==='Assemblage'?'asm':''}">${t==='Tax lien'?'Lien':t==='Assemblage'?'Asm':t==='Recent buyer'?'Recent':'Exempt'}</span>`).join('')}<span class="tgt num">${r.units?money(r.target):'—'}</span></div>
         <div class="l2 num">${esc(p.zone.replace(/^RM/,'RM-'))} · ${p.area==null?'—':Math.round(p.area).toLocaleString()} sf · ${p.fr==null?'—':(+p.fr.toFixed(1))+"'"} · <span style="${r.units===4?'color:var(--accent);font-weight:700':''}">${r.units}u</span> · ${r.resale?'sells ~$'+Math.round(r.resale/1000)+'k':'no price yet'} · <span class="${e==null?'muted':e>=0?'up':'dn'}">${e==null?'—':kdol(e)}</span></div>
         <div class="l3">${esc(p.name)}${p.contacts?` · <span class="num up">${esc((phonesOf(p)[0]||{}).number||emailOf(p)||'')}</span>`:''}</div></div>
-      <div class="c-dot"><span class="dot s-${s}" title="${esc(STATUS[s]+(nlog?' · '+nlog+' logged':''))}"${nlog?' data-log':''}></span></div>
-    </button>`}).join(''):'<div class="empty">No lots match these filters. Clear the search or turn off a filter.</div>';
+      <div class="c-dot"><span class="star${watched(p.id)?' on':''}" data-watch="${p.id}" role="button" tabindex="-1" title="${watched(p.id)?'Remove from watchlist':'Add to watchlist'}">&#9733;</span><span class="dot s-${s}" title="${esc(STATUS[s]+(nlog?' · '+nlog+' logged':''))}"${nlog?' data-log':''}></span></div>
+    </button>`}).join(''):(hit?'<div class="note" style="padding:10px 6px">No lot matches that number. It is a buyer\'s.</div>':'<div class="empty">No lots match these filters. Clear the search or turn off a filter.</div>'));
   if(!listOnly)drawMap();
 }
-$('#rows').addEventListener('click',e=>{const b=e.target.closest('.row');if(b){setSel(+b.dataset.i);openParcel(b.dataset.id)}});
+$('#wrows').addEventListener('click',e=>{const w=e.target.closest('[data-watch]');if(w){e.stopPropagation();toggleWatch(w.dataset.watch);return}
+  const b=e.target.closest('.row');if(b)openParcel(b.dataset.id);});
+$('#rows').addEventListener('click',e=>{const w=e.target.closest('[data-watch]');if(w){e.stopPropagation();toggleWatch(w.dataset.watch);return}
+  const b=e.target.closest('.row');if(b){if(b.dataset.i!==undefined)setSel(+b.dataset.i);openParcel(b.dataset.id)}});
 $('#head').addEventListener('click',e=>{const b=e.target.closest('[data-sort]');if(!b)return;const k=b.dataset.sort;if(F.sort===k)F.dir*=-1;else{F.sort=k;F.dir=(k==='addr'||k==='zone')?1:-1}SEL=0;render()});
 function setSel(i){if(!VIEW.length)return;SEL=Math.max(0,Math.min(VIEW.length-1,i));SELID=VIEW[SEL].id;hilite();document.querySelectorAll('.row.sel').forEach(x=>x.classList.remove('sel'));const el=$('#rows').children[SEL];if(el){el.classList.add('sel');el.scrollIntoView({block:'nearest'})}}
 document.addEventListener('keydown',e=>{const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
@@ -606,6 +649,7 @@ document.addEventListener('keydown',e=>{const typing=/INPUT|TEXTAREA|SELECT/.tes
   if($('#emailq').classList.contains('on'))return;const open=$('#drawer').classList.contains('on');
   if(e.key==='ArrowDown'||e.key==='j'){e.preventDefault();setSel(SEL+1);if(open)openParcel(VIEW[SEL].id);else if(VIEW[SEL])focusMap(VIEW[SEL].id)}
   else if(e.key==='ArrowUp'||e.key==='k'){e.preventDefault();setSel(SEL-1);if(open)openParcel(VIEW[SEL].id);else if(VIEW[SEL])focusMap(VIEW[SEL].id)}
+  else if((e.key==='w'||e.key==='W')&&VIEW[SEL]){e.preventDefault();toggleWatch(VIEW[SEL].id)}
   else if(e.key==='Enter'&&VIEW[SEL]&&!$('#settings').classList.contains('on')){e.preventDefault();openParcel(VIEW[SEL].id)}});
 $('#q').onfocus=()=>sheet(true);
 (()=>{const g=$('#grab');let y0=null;g.onclick=()=>sheet(!document.body.classList.contains('sheet-open'));g.addEventListener('touchstart',e=>{y0=e.touches[0].clientY},{passive:true});g.addEventListener('touchend',e=>{if(y0==null)return;const dy=e.changedTouches[0].clientY-y0;y0=null;if(Math.abs(dy)>24){e.preventDefault();sheet(dy<0)}});})();
@@ -613,6 +657,7 @@ $('#q').oninput=e=>{F.q=e.target.value;render()};
 $('#fPrivate').onchange=e=>{F.priv=e.target.checked;render()};
 $('#fFour').onchange=e=>{F.four=e.target.checked;render()};
 $('#fView').onchange=e=>{F.inview=e.target.checked;SEL=0;render(true)};
+$('#fWatch').onchange=e=>{F.watch=e.target.checked;SEL=0;render()};
 $('#fTel').onchange=e=>{F.tel=e.target.checked;SEL=0;render()};
 
 function letter(p,r){
@@ -632,7 +677,7 @@ function openParcel(id,keepMap){
     ['Last sale price',money(p.sp)],['Last sale date',p.sd||'—'],['Recorded',p.rec||'—'],['Years held',p.hold??'—'],['Book and page',p.book||'—'],['Registry number',p.reg||'—'],['Beginning point',p.bp||'—'],
     ['Census tract',p.tract],['Ward',p.ward],['PIN',p.pin],['Owner on record',p.owner+(p.owner2?' / '+p.owner2:'')],['Owner lots on this list',p.port]];
   const d=$('#drawer');
-  d.innerHTML=`<div class="dhead"><div class="ring t-${r.tier}">${r.score}</div><div><h2>${esc(p.addr)}</h2><div class="sub" style="margin-top:4px">Philadelphia, PA ${p.zip} · ${TIER_NAME[r.tier]}${r.tags.length?' · '+r.tags.join(' · '):''}</div></div><button class="x" data-close aria-label="Close">×</button></div>
+  d.innerHTML=`<div class="dhead"><div class="ring t-${r.tier}">${r.score}</div><div><h2>${esc(p.addr)}</h2><div class="sub" style="margin-top:4px">Philadelphia, PA ${p.zip} · ${TIER_NAME[r.tier]}${r.tags.length?' · '+r.tags.join(' · '):''}</div></div><button class="x star-btn${watched(id)?' on':''}" id="dWatch" title="${watched(id)?'Remove from watchlist':'Add to watchlist'}" aria-label="Watchlist">&#9733;</button><button class="x" data-close aria-label="Close">×</button></div>
   <div class="tabs" role="tablist"><button role="tab" data-tab="lot" aria-selected="${DTAB==='lot'}">Lot</button><button role="tab" data-tab="buyers" aria-selected="${DTAB==='buyers'}">Buyers</button></div>
   <div class="dbody">${DTAB==='buyers'?buyersHTML(p,r):`
     ${p.lat?`<section><h3>Street view</h3>${S.gkey?`<a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lng}" target="_blank" rel="noopener"><img class="sv" alt="Street view of ${esc(p.addr)}" src="https://maps.googleapis.com/maps/api/streetview?size=640x320&fov=85&location=${gq}&key=${encodeURIComponent(S.gkey)}"></a>`:''}<div class="links"><a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lng}" target="_blank" rel="noopener">Open Street View</a><a href="#" id="dZoom">Zoom map to lot</a></div>${S.gkey?'':'<div class="note" style="margin-top:6px">To show the street photo right here, add a Google Maps key under Assumptions.</div>'}</section>`:''}
@@ -667,6 +712,7 @@ function openParcel(id,keepMap){
     <section><h3>Look it up</h3><div class="links"><a href="https://www.google.com/maps/search/?api=1&query=${gq}" target="_blank" rel="noopener">Map and Street View</a><a href="https://atlas.phila.gov/${encodeURIComponent(p.addr)}" target="_blank" rel="noopener">City Atlas (liens, permits, deeds)</a><a href="https://property.phila.gov/?p=${p.id}" target="_blank" rel="noopener">OPA record</a>${p.ent&&!p.pub?'<a href="https://file.dos.pa.gov/search/business" target="_blank" rel="noopener">PA business search</a>':''}</div></section>
     <section><h3>Full record</h3><dl class="kv">${raw.map(x=>`<dt>${x[0]}</dt><dd>${esc(x[1])}</dd>`).join('')}</dl></section>`}
   </div>`;
+  d.querySelector('#dWatch').onclick=e=>{e.stopPropagation();toggleWatch(id)};
   d.querySelector('.dhead').onclick=e=>{if(MOB()&&!e.target.closest('button'))d.classList.toggle('tall')};
   d.querySelectorAll('.tabs [data-tab]').forEach(b=>b.onclick=()=>{DTAB=b.dataset.tab;openParcel(id,true)});
   clearBuyerMap();
@@ -715,9 +761,9 @@ function openSettings(){
 function show(d){hide(true);d.classList.add('on');d.setAttribute('aria-hidden','false');$('#scrim').classList.toggle('on',d.id!=='drawer');document.body.classList.toggle('dopen',d.id==='drawer');sheet(false);d.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>hide());const b=d.querySelector('.dbody');if(b)b.scrollTop=0;}
 function hide(keep){document.body.classList.remove('dopen');clearBuyerMap();document.querySelectorAll('.drawer').forEach(d=>{d.classList.remove('on');d.setAttribute('aria-hidden','true')});if(!keep)$('#scrim').classList.remove('on');}
 // ---------- panel layout: collapse, resize, reorder
-const PANES=['filters','insights','lots'],PDEF={open:{filters:false,insights:false,lots:true},h:{},order:PANES.slice(),w:430};
+const PANES=['filters','insights','watch','lots'],PDEF={open:{filters:false,insights:false,watch:false,lots:true},h:{},order:PANES.slice(),w:430};
 const PL=Object.assign({},PDEF,load('jel.panel',{}));
-PL.order=PANES.filter(k=>PL.order.includes(k)).sort((a,b)=>PL.order.indexOf(a)-PL.order.indexOf(b));
+PL.order=PANES.filter(k=>PL.order.includes(k)).sort((a,b)=>PL.order.indexOf(a)-PL.order.indexOf(b)).concat(PANES.filter(k=>!PL.order.includes(k)));
 function growPane(){const free=PL.order.filter(k=>PL.open[k]&&!PL.h[k]);
   return free.length?(free.includes('lots')?'lots':free[free.length-1]):null;}
 function applyPanel(){
@@ -751,8 +797,8 @@ function wirePanel(){
     r.onpointerdown=e=>paneResize(e,k);
     r.ondblclick=()=>{delete PL.h[k];applyPanel();savePanel()};}
   $('#wsz').onpointerdown=e=>{const x0=e.clientX,w0=PL.w;drag(e,ev=>{PL.w=Math.max(300,Math.min(760,Math.round(w0+ev.clientX-x0)));applyPanel()})};
-  $('#fClear').onclick=()=>{F.q='';F.zip='All';F.tier='All';F.priv=true;F.four=false;F.tel=false;F.inview=false;
-    $('#q').value='';$('#fPrivate').checked=true;$('#fFour').checked=false;$('#fTel').checked=false;$('#fView').checked=false;SEL=0;render()};
+  $('#fClear').onclick=()=>{F.q='';F.zip='All';F.tier='All';F.priv=true;F.four=false;F.tel=false;F.inview=false;F.watch=false;
+    $('#q').value='';$('#fPrivate').checked=true;$('#fFour').checked=false;$('#fTel').checked=false;$('#fView').checked=false;$('#fWatch').checked=false;SEL=0;render()};
   applyPanel();
 }
 function fillPane(k){
@@ -992,11 +1038,11 @@ let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on
 async function copy(text,msg){try{await navigator.clipboard.writeText(text);toast(msg)}catch(e){toast('Copy was blocked. Select the text and copy it by hand.')}}
 
 function csv(){
-  const cols=['opa','address','zip','zone','lot_sf','frontage_ft','units','score','tier','tax_lien','opa_value','open_offer','target_bid','walk_away','resale_estimate','profit_at_target','owner_record','mail_name','mail_line1','mail_line2','mail_city','mail_state','mail_zip','phone_1','phone_1_type','phone_2','phone_3','email_1','email_2','contact_match','status','notes','letter'];
+  const cols=['opa','address','zip','zone','lot_sf','frontage_ft','units','score','tier','tax_lien','opa_value','open_offer','target_bid','walk_away','resale_estimate','profit_at_target','owner_record','mail_name','mail_line1','mail_line2','mail_city','mail_state','mail_zip','phone_1','phone_1_type','phone_2','phone_3','email_1','email_2','contact_match','watching','status','notes','letter'];
   const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
   const lines=[cols.join(',')];
   for(const p of filtered()){const r=R.get(p.id);if(!r.units)continue;
-    lines.push([p.id,p.addr,p.zip,p.zone,p.area,p.fr,r.units,r.score,r.tier,r.lien?'Y':'',p.mv,r.open,r.target,r.walk,r.resale,r.spread,p.owner,p.name+(p.name2?' and '+p.name2:''),p.mail[0]||'',p.mail.slice(1).join(', '),p.mcity,p.mst,p.mzip,...(c=>[c.phones[0]?.number,c.phones[0]?.type,c.phones[1]?.number,c.phones[2]?.number,c.emails[0],c.emails[1],c.match])(p.contacts||{phones:[],emails:[]}),STATUS[(ST[p.id]||{}).status||''],(((ST[p.id]||{}).log)||[]).map(l=>l.t+' '+(l.detail||l.type)).join(' | '),letter(p,r)].map(q).join(','));}
+    lines.push([p.id,p.addr,p.zip,p.zone,p.area,p.fr,r.units,r.score,r.tier,r.lien?'Y':'',p.mv,r.open,r.target,r.walk,r.resale,r.spread,p.owner,p.name+(p.name2?' and '+p.name2:''),p.mail[0]||'',p.mail.slice(1).join(', '),p.mcity,p.mst,p.mzip,...(c=>[c.phones[0]?.number,c.phones[0]?.type,c.phones[1]?.number,c.phones[2]?.number,c.emails[0],c.emails[1],c.match])(p.contacts||{phones:[],emails:[]}),watched(p.id)?'Y':'',STATUS[(ST[p.id]||{}).status||''],(((ST[p.id]||{}).log)||[]).map(l=>l.t+' '+(l.detail||l.type)).join(' | '),letter(p,r)].map(q).join(','));}
   return {text:lines.join('\r\n'),n:lines.length-1};
 }
 
