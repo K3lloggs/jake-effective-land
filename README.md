@@ -127,8 +127,7 @@ Each lot's detail panel has a **Buyers** tab listing the five builders most like
 
 - Data: `web/data/builders.json` (ranked builders with score components, LLC names, people, contacts) and
   `web/data/projects.geojson` (their project points, keyed by `builder_id`). Replace both files to refresh.
-- Matching is in `web/buyers.js`: `match = score × (0.5 + 0.5 × min(nearby, 5) / 5)`, where `nearby` is the
-  builder's projects within 0.75 mi of the lot. Top 5 by match, each with a one-line reason.
+- Matching is in `web/buyers.js`; see Scoring below. Top 5 by match, each with a one-line reason.
 - Hover a builder to see its projects on the map (bright = within 0.75 mi, dashed ring = the 0.75 mi radius).
   Tap for score components, track record, nearby projects and who to reach.
 - **Call** opens the call desk with a buyer call sheet: script, their median land price next to your target bid,
@@ -156,12 +155,40 @@ The server listens on this computer only, keeps shared outreach state in `data/o
   Replies arrive in your normal inbox; mark the lot Replied or Not interested by hand for now.
 - Check who the skip trace found before contacting: `python -m pipeline.contacts_report`.
 
-## Scoring (see `web/score.js`)
+## Scoring (see `web/score.js` and `web/buyers.js`)
 
-Out of 100: unit fit 30, price reach 30, seller likelihood 30, buildability 10, up to +4 for a next-door lot.
-Public owners are capped at 20, tax-exempt orgs lose 10. Ceiling is units × price per unit and is never exceeded.
-Open at 70% of the lower of ceiling and OPA value; target that lower figure, or 90% of ceiling when OPA value is higher.
-The weights, the 70% and the 90% are defaults to tune, not Jake's numbers.
+The score answers one question: can we buy this lot fast at Jake's price and sell it fast for a profit?
+The city's assessed value (OPA) is not used. Prices come from what builders actually paid for land nearby (`projects.geojson`).
+
+**Lot score, 0 to 100**
+
+| Part | Points | Plain meaning |
+|---|---|---|
+| Right size | 25 | 4 units by right scores full. Wide, rectangular lots score higher. |
+| Room to sell | 30 | Resale estimate minus our target bid, discounted when our bid is so far under the going price that the owner is unlikely to accept. |
+| Sells fast | 25 | Builders who bought within about four blocks in the last 2 years, and purchases in the last 12 months. |
+| Buys fast | 20 | Years held, tax lien, individual or absentee owner, phone or email on file. Minus 8 if they recently paid more than our ceiling. |
+
+Plus up to 3 for a next-door lot. Public owners capped at 20, tax-exempt owners lose 10. Prime 65+, Strong 52+, Maybe 40+.
+
+**Resale estimate.** Builder land purchases within 0.75 mi in the last 4 years, $15k to $750k, projects of 6 units or fewer.
+Newer and closer sales weigh more. The estimate is the weighted 35th percentile (cautious, because some purchases included a
+building to tear down), scaled by the square root of lot size against a 1,500 sf lot. Fewer than 3 sales means no estimate.
+
+**Bid ladder.** Jake's rule: units × $20,000 ($12,000 with a tax lien). The ceiling is the lower of that and the resale
+estimate less the minimum profit (20% by default). Target is 90% of ceiling; the opening offer is 70% of ceiling.
+
+**Buyer match, 0 to 100** (Buyers tab)
+
+| Part | Points | Plain meaning |
+|---|---|---|
+| Buys near this lot | 45 | Their land purchases within 0.75 mi. A purchase 18 months old counts half as much as one today; closer counts more. |
+| Buying now | 35 | Lots bought citywide in 12 months, how recent the last one was, and whether they are speeding up. |
+| Builds this size | 10 | Their typical unit count against what this lot allows. |
+| Finishes projects | 10 | They build and sell what they buy, so they come back for land. |
+
+All weights and constants are named at the top of the two files. The older component names in `builders.json`
+(`s_velocity`, `s_trend` and so on) are only read where noted; the app no longer shows them.
 
 By-right units use the RM-1 base code (one unit per 360 sf for the first 1,440 sf, one per 480 sf after).
 Some overlays cap lower; the app has a conservative setting.
@@ -171,5 +198,6 @@ Some overlays cap lower; the app has a conservative setting.
 1. Run the probe, fix any column names in `sources.py`.
 2. Schedule `python -m pipeline.run` daily (cron, launchd, or a GitHub Action that commits `parcels.json`).
 3. Feed the enrichment into the score: violations, sheriff-sale flag and recent permits are fetched but only the lien affects the score today.
+   Then check the resale estimate against a few real assignments and tune `CAUTIOUS` in `web/buyers.js`.
 4. Outreach state is now shared through `server.py` on one machine. For Jake to use it from his own computer it needs hosting with a login.
 5. Zoning overlay join, then contacts.
