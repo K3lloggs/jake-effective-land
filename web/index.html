@@ -89,6 +89,7 @@ h1 b{background:var(--accent);color:var(--accent-ink);padding:2px 7px;margin-rig
 .deskbar h2{font-family:var(--mono);font-size:13px;letter-spacing:.1em;text-transform:uppercase;margin:0}
 .deskgrid{flex:1;display:grid;grid-template-columns:300px 1fr;min-height:0}
 .dq{border-right:1px solid var(--hair2);overflow:auto}
+.dq{scroll-behavior:smooth}
 .dq button{all:unset;box-sizing:border-box;display:flex;gap:8px;align-items:center;width:100%;padding:7px 10px;border-bottom:1px solid var(--hair);cursor:pointer;font-size:12.5px}
 .dq button:hover{background:var(--panel2)} .dq button.cur{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)} .dq button.done{opacity:.45}
 .dq .q1{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -159,7 +160,7 @@ textarea.letter{width:100%;min-height:230px;border:1px solid var(--hair2);backgr
   .row .k{display:block;font-size:9.5px;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em}
 }
 @media (max-width:480px){.facts{grid-template-columns:repeat(2,1fr)} .ladder{grid-template-columns:1fr} .grid2{grid-template-columns:1fr} .kv{grid-template-columns:120px 1fr} .stats{grid-template-columns:repeat(2,1fr)}}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important} .dq{scroll-behavior:auto}}
 
 /* ---------- map-first layout: full-screen map, analytics in a side panel ---------- */
 html,body{height:100%;overflow:hidden}
@@ -594,7 +595,15 @@ $('#head').addEventListener('click',e=>{const b=e.target.closest('[data-sort]');
 function setSel(i){if(!VIEW.length)return;SEL=Math.max(0,Math.min(VIEW.length-1,i));SELID=VIEW[SEL].id;hilite();document.querySelectorAll('.row.sel').forEach(x=>x.classList.remove('sel'));const el=$('#rows').children[SEL];if(el){el.classList.add('sel');el.scrollIntoView({block:'nearest'})}}
 document.addEventListener('keydown',e=>{const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if(e.key==='/'&&!typing){e.preventDefault();$('#q').focus();return}
-  if(typing||$('#desk').classList.contains('on')||$('#emailq').classList.contains('on'))return;const open=$('#drawer').classList.contains('on');
+  if(typing)return;
+  if($('#desk').classList.contains('on')){
+    if(!$('#desk .dq'))return;                                  // the buyer sheet has no queue
+    if(e.key==='ArrowDown'||e.key==='j'){e.preventDefault();selectDesk(DI+1)}
+    else if(e.key==='ArrowUp'||e.key==='k'){e.preventDefault();selectDesk(DI-1)}
+    else if(e.key==='Home'){e.preventDefault();selectDesk(0)}
+    else if(e.key==='End'){e.preventDefault();selectDesk(DQ.length-1)}
+    return;}
+  if($('#emailq').classList.contains('on'))return;const open=$('#drawer').classList.contains('on');
   if(e.key==='ArrowDown'||e.key==='j'){e.preventDefault();setSel(SEL+1);if(open)openParcel(VIEW[SEL].id);else if(VIEW[SEL])focusMap(VIEW[SEL].id)}
   else if(e.key==='ArrowUp'||e.key==='k'){e.preventDefault();setSel(SEL-1);if(open)openParcel(VIEW[SEL].id);else if(VIEW[SEL])focusMap(VIEW[SEL].id)}
   else if(e.key==='Enter'&&VIEW[SEL]&&!$('#settings').classList.contains('on')){e.preventDefault();openParcel(VIEW[SEL].id)}});
@@ -886,12 +895,10 @@ function points(p,r){const a=[];const tx=(p.records||{}).tax,vi=(p.records||{}).
   if(p.oos||p.ooc)a.push('Lives in '+p.mcity+', '+p.mst+': not local to the lot');
   const others=sameOwner(p).length-1;if(others>0)a.push('Owns '+others+' other lot'+(others>1?'s':'')+' on the list. Ask about all of them.');
   a.push('Lot is '+sf(p.area)+', '+ft(p.fr)+' frontage, '+r.units+' units by right.');return a;}
-function renderDesk(){const d=$('#desk');buildDesk();const p=DQ[DI];
-  const bar=`<div class="deskbar"><button class="btn" data-back>← Back to map</button><h2>Call desk</h2><span class="sub">${DQ.length} owners queued from the current filters, best score first</span><label class="chk"><input type="checkbox" id="kUnv" ${DUNV?'checked':''}> Include unverified names</label><button class="btn" id="kClose" style="margin-left:auto">Close</button></div>`;
-  if(!p){d.innerHTML=bar+'<div class="empty">No owners with a phone number in the current filters. Run the skip trace, widen the filters, or tick Include unverified names.</div>';wireDesk();return}
+function deskQueue(){return `<div class="dq">${DQ.map((q,i)=>`<button data-i="${i}" class="${i===DI?'cur':''}"><span class="pill t-${R.get(q.id).tier}">${R.get(q.id).score}</span><span class="q1">${esc(q.addr)}<br><span class="muted">${esc(q.name)}</span></span></button>`).join('')}</div>`}
+function deskMain(){const p=DQ[DI];if(!p)return '<div class="dmain"></div>';
   const r=R.get(p.id),ph=phonesOf(p),first=p.ent?p.contacts.found_name.split(' ')[0]:p.name.split(' ')[0];
-  d.innerHTML=bar+`<div class="deskgrid"><div class="dq">${DQ.map((q,i)=>`<button data-i="${i}" class="${i===DI?'cur':''}"><span class="pill t-${R.get(q.id).tier}">${R.get(q.id).score}</span><span class="q1">${esc(q.addr)}<br><span class="muted">${esc(q.name)}</span></span></button>`).join('')}</div>
-  <div class="dmain">
+  return `<div class="dmain">
     <div><div class="sub">${DI+1} of ${DQ.length} · ${esc(STATUS[(ST[p.id]||{}).status||''])}</div><h2>${esc(p.contacts.match==='matched'?p.name:p.contacts.found_name)}</h2>
       <div class="note">${p.contacts.match==='matched'?'':`<span class="dn">Unverified: the skip trace found ${esc(p.contacts.found_name)}, owner on record is ${esc(p.name)}. </span>`}Lot: <b>${esc(p.addr)}</b>, ${p.zip} · <a href="#" id="kOpen" style="color:var(--mid)">open full record</a></div></div>
     <div>${ph.map((h,i)=>`<div class="phone ${i?'old':''}"><a class="dial" href="${tel(h.number)}">${esc(h.number)}</a><span class="muted" style="flex:1">${esc(h.type)}${h.last_seen?' · '+esc(h.last_seen.replace(/^Last reported /,'seen ')):''}${i?'':' · most recent'}</span><button class="btn sm" data-copy="${esc(h.number)}">Copy</button><button class="btn sm r" data-bad="${esc(h.number)}">Bad number</button></div>`).join('')}</div>
@@ -904,18 +911,34 @@ function renderDesk(){const d=$('#desk');buildDesk();const p=DQ[DI];
       <textarea class="letter" id="kNote" placeholder="Notes: counter-offer, best time to call back, who you spoke to" style="margin-top:8px;width:100%;min-height:62px"></textarea>
       <div class="rowf" style="margin-top:6px"><button class="btn sm" data-note type="button">Save note, stay here</button><span class="note">An outcome button saves the note with it and moves on.</span></div></div>
     ${((ST[p.id]||{}).log||[]).length?`<div><h3>Activity</h3>${logHTML(ST[p.id].log)}</div>`:''}
-  </div></div>`;wireDesk();}
+  </div>`;}
+function curIntoView(){const b=$('#desk .dq button.cur');if(b)b.scrollIntoView({block:'nearest'});}
+// Only the right-hand pane is rebuilt when you pick another owner, so the queue keeps its place.
+function selectDesk(i){if(!DQ.length)return;DI=Math.max(0,Math.min(DQ.length-1,i));const d=$('#desk');
+  d.querySelectorAll('.dq button').forEach((b,j)=>b.classList.toggle('cur',j===DI));
+  const m=d.querySelector('.dmain');if(!m)return renderDesk();
+  m.outerHTML=deskMain();d.querySelector('.dmain').scrollTop=0;wireMain();curIntoView();}
+function renderDesk(){const d=$('#desk');buildDesk();const p=DQ[DI];
+  const bar=`<div class="deskbar"><button class="btn" data-back>← Back to map</button><h2>Call desk</h2><span class="sub">${DQ.length} owners queued, best score first · <kbd>↑</kbd><kbd>↓</kbd> to move</span><label class="chk"><input type="checkbox" id="kUnv" ${DUNV?'checked':''}> Include unverified names</label><button class="btn" id="kClose" style="margin-left:auto">Close</button></div>`;
+  if(!p){d.innerHTML=bar+'<div class="empty">No owners with a phone number in the current filters. Run the skip trace, widen the filters, or tick Include unverified names.</div>';wireDesk();return}
+  const was=d.querySelector('.dq'),keep=was?was.scrollTop:0;
+  d.innerHTML=bar+`<div class="deskgrid">${deskQueue()}${deskMain()}</div>`;
+  const now=d.querySelector('.dq');if(now)now.scrollTop=keep;
+  wireDesk();curIntoView();}
+
 function wireDesk(){const d=$('#desk');d.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>{d.classList.remove('on');render()});
   d.querySelector('#kClose').onclick=()=>{d.classList.remove('on');render()};
   d.querySelector('#kUnv').onchange=e=>{DUNV=e.target.checked;DI=0;renderDesk()};
-  d.querySelectorAll('.dq button').forEach(b=>b.onclick=()=>{DI=+b.dataset.i;renderDesk()});
+  d.querySelectorAll('.dq button').forEach(b=>b.onclick=()=>selectDesk(+b.dataset.i));
+  wireMain();}
+function wireMain(){const d=$('#desk');
   d.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copy(b.dataset.copy,'Copied '+b.dataset.copy));
   const p=DQ[DI];if(!p)return;
   d.querySelector('#kOpen').onclick=e=>{e.preventDefault();d.classList.remove('on');openParcel(p.id)};
   d.querySelectorAll('[data-bad]').forEach(b=>b.onclick=async()=>{if(!SERVER){toast('Start the app with python server.py to keep a do-not-call list');return}
-    const j=await api('/api/suppress',{phone:b.dataset.bad});SERVER.suppress=j.suppress;setLot(p.id,{},{type:'call',detail:'Marked '+b.dataset.bad+' as a bad number'});renderDesk()});
+    const j=await api('/api/suppress',{phone:b.dataset.bad});SERVER.suppress=j.suppress;setLot(p.id,{},{type:'call',detail:'Marked '+b.dataset.bad+' as a bad number'});selectDesk(DI)});
   const dn=d.querySelector('[data-note]');
-  if(dn)dn.onclick=()=>{const tx=d.querySelector('#kNote');if(addNote(p.id,tx.value)){tx.value='';toast('Note saved');renderDesk()}else tx.focus()};
+  if(dn)dn.onclick=()=>{const tx=d.querySelector('#kNote');if(addNote(p.id,tx.value)){tx.value='';toast('Note saved');selectDesk(DI)}else tx.focus()};
   d.querySelectorAll('[data-out]').forEach(b=>b.onclick=async()=>{const o=b.dataset.out,note=d.querySelector('#kNote').value.trim();
     if(o!=='skip'){setLot(sameOwner(p),{status:o},{type:'call',detail:STATUS[o]+(note?': '+note:'')});
       if(o==='dnc'&&SERVER){for(const h of p.contacts.phones)await api('/api/suppress',{phone:h.number});for(const m of p.contacts.emails||[]){const j=await api('/api/suppress',{email:m});SERVER.suppress=j.suppress}}}
