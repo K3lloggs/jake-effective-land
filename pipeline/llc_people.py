@@ -14,6 +14,12 @@ Three sources, cheapest first:
   python -m pipeline.llc_people --officers --trace do it all, then skip trace the officers for phones
   python -m pipeline.llc_people --merge-only       re-apply the cache after replacing parcels.json
 
+Buyers, not sellers: 343 of the builders in web/data/builders.json have no named officer, so there is
+nobody for pipeline.skiptrace_buyers to look up. This fills those in from the state registry.
+  python -m pipeline.llc_people --builders --dry-run
+  python -m pipeline.llc_people --builders --officers
+Then: python -m pipeline.skiptrace_buyers --all --people 4
+
 Everything caches in data/llc_people.json, so reruns only pay for companies you haven't done.
 Results are written onto each lot as `llc` in web/data/parcels.json, and the app shows them
 under the owner with dial buttons.
@@ -197,6 +203,41 @@ def do_trace(cache, tok, log=print, batch=25, limit=None):
     got = sum(1 for k, c in cache.items() for o in c.get("officers") or [] if o.get("phones"))
     log(f"  skip trace        {got} officers now have a phone")
 
+def builders_mode(cache, officers, dry, log=print):
+    """Give the phoneless builders an officer to look up, so the buyer skip trace has a name."""
+    doc = json.loads(BUILDERS.read_text(encoding="utf-8")); B = doc["builders"]
+    need = [b for b in B if not (b.get("people") or [])]
+    have = [b for b in B if b.get("phones")]
+    log(f"{len(B)} builders: {len(have)} have a phone, {len(need)} have no named officer at all.")
+    act = [b for b in need if (b.get("acq_12m") or 0) > 0]
+    log(f"{len(act)} of those bought land in the last 12 months, so they are the ones worth resolving.")
+    names, seen = [], set()
+    for b in need:
+        if key(b["name"]) in seen: continue
+        seen.add(key(b["name"])); names.append(b["name"])
+    if dry:
+        for n in names[:12]: log("    " + n)
+        if len(names) > 12: log(f"    ... and {len(names)-12} more")
+        log(f"\nThe registry step costs about ${len(names)*0.0021:.2f}. Tracing the officers it finds is"
+            f" about $0.007 each on top, through pipeline.skiptrace_buyers.")
+        return
+    try: from_opendata(names, cache, log)
+    except Exception as e: log(f"  data.pa.gov       SKIPPED: {str(e)[:160]}")
+    if officers: from_registry(names, cache, token(), log)
+    CACHE.write_text(json.dumps(cache, indent=1), encoding="utf-8")
+    got = 0
+    for b in need:
+        c = cache.get(key(b["name"]))
+        if not c: continue
+        off = c.get("officers") or []
+        if off:
+            b["people"] = [{"name": o["name"], "role": o.get("role", "")} for o in off if o.get("name")]
+            got += 1
+        if c.get("number") and not b.get("entity_number"): b["entity_number"] = c["number"]
+        if c.get("address") and not b.get("registered_address"): b["registered_address"] = c["address"]
+    BUILDERS.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
+    log(f"\n{got} builders now have a named officer. Next: python -m pipeline.skiptrace_buyers --all --people 4")
+
 def merge(parcels, cache):
     n = 0
     for p in parcels:
@@ -215,7 +256,13 @@ def main():
     ap.add_argument("--officers", action="store_true"); ap.add_argument("--trace", action="store_true")
     ap.add_argument("--dry-run", action="store_true"); ap.add_argument("--merge-only", action="store_true")
     ap.add_argument("--limit", type=int); ap.add_argument("--sleep", type=float, default=0.25)
+    ap.add_argument("--builders", action="store_true", help="resolve officers for builders.json instead of the seller lots")
     a = ap.parse_args()
+    if a.builders:
+        cache = json.loads(CACHE.read_text(encoding="utf-8")) if CACHE.exists() else {}
+        CACHE.parent.mkdir(exist_ok=True)
+        builders_mode(cache, a.officers, a.dry_run)
+        return
     parcels = json.loads(PARCELS.read_text(encoding="utf-8"))
     cache = json.loads(CACHE.read_text(encoding="utf-8")) if CACHE.exists() else {}
     CACHE.parent.mkdir(exist_ok=True)

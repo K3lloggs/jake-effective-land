@@ -10,7 +10,7 @@
 //   active   35  Buying now. Purchases in the last 12 months, how recent the last one was, and whether they are speeding up.
 //   size     10  Builds this size. Their typical unit count against what this lot allows.
 //   finishes 10  Finishes projects. They build and sell what they buy, so they come back for more land.
-const RADIUS_MI = 0.75, TOP_N = 5;
+const RADIUS_MI = 0.75, TOP_N = 8;
 const BLOCKS_MI = 0.25;          // about four blocks: the area that decides how fast one lot sells
 const CAUTIOUS = 0.35;           // price from the lower end of nearby sales, since some of them included a building to tear down
 const BUYER_WEIGHTS = { nearby: 45, active: 35, size: 10, finishes: 10 };
@@ -122,7 +122,12 @@ function rankBuyers(lot, builders, projectIndex, opts) {
     out.push({ builder: b, nearby, parts, match: Math.round(match), reason: buyerReason(b, nearby, last, lot) });
   }
   out.sort((x, y) => y.match - x.match || y.nearby.length - x.nearby.length);
-  return out.slice(0, top);
+  const list = out.slice(0, top);
+  if (opts.must) {
+    const at = out.findIndex(x => x.builder.builder_id === opts.must);
+    if (at >= top) { out[at].rank = at + 1; out[at].of = out.length; list.push(out[at]); }
+  }
+  return list;
 }
 
 if (typeof module !== 'undefined') module.exports = { RADIUS_MI, BLOCKS_MI, TOP_N, BUYER_WEIGHTS, BUYER_LABELS, milesBetween, indexProjects, allProjects, marketFor, rankBuyers };

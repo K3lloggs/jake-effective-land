@@ -78,6 +78,11 @@ h1 b{background:var(--accent);color:var(--accent-ink);padding:2px 7px;margin-rig
 .pill small{font-size:9px;opacity:.8}
 .t-A{color:var(--good);background:var(--good-bg)} .t-B{color:var(--mid);background:var(--mid-bg)} .t-C{color:var(--warn);background:var(--warn-bg)} .t-D,.t-P,.t-X{color:var(--low);background:var(--low-bg)}
 .t-Z{color:#6f86a8;background:rgba(111,134,168,.16)}
+.by.far .bym{opacity:.5} .by.far .byn{opacity:.82}
+.brk{font-size:10.5px;font-weight:700;color:var(--muted);margin-right:2px}
+.bhit{display:block;width:calc(100% - 8px);margin:6px 4px 8px;padding:9px 11px;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.bhit:hover,.bhit:focus-visible{border-color:var(--buy);background:var(--buy-bg)}
+.bhgo{float:right;font-size:11px;font-weight:600;color:var(--buy)}
 .tag{display:inline-block;font-family:var(--mono);font-size:9.5px;font-weight:600;padding:1px 5px;border-radius:2px;background:var(--low-bg);color:var(--ink2);text-transform:uppercase;letter-spacing:.04em}
 .tag.lien{background:var(--bad-bg);color:var(--bad)} .tag.asm{background:var(--mid-bg);color:var(--mid)}
 .dot{display:block;width:7px;height:7px;border-radius:50%;background:var(--hair2)}
@@ -675,17 +680,20 @@ function render(listOnly){
   ].map(x=>`<div class="stat"><div class="l">${x[0]}</div><div class="v ${x[2]}">${x[1]}</div></div>`).join('')+
   `<div class="stat wide"><div class="l">Tier depth</div><div class="depth">${['A','B','C','D'].map(k=>`<i class="${k}" style="width:${cnt[k]/tot*100}%"></i>`).join('')}</div><div class="dl">${['A','B','C','D'].map(k=>`<span>${TIER_NAME[k]} ${cnt[k]}</span>`).join('')}</div></div>`;
   $('#head').innerHTML='<span>Sort</span>'+COLS.map(c=>`<div class="${c[2]}">${c[0]?`<button type="button" data-sort="${c[0]}" class="${F.sort===c[0]?'on':''}">${c[1]}${F.sort===c[0]?(F.dir<0?' ▼':' ▲'):''}</button>`:c[1]}</div>`).join('');
-  let hit='';const qd=phoneQ(F.q),qs=F.q.trim().toLowerCase();
+  let hit='';const qd=phoneQ(F.q),qs=F.q.trim().toLowerCase();BHITS=[];
   if(BUILDERS&&BUILDERS.length&&(qd||qs.length>=4)){
-    const card=(b,line)=>`<div class="box" style="margin:6px 4px 8px"><div style="font-weight:700;font-size:13px">${esc(b.name)} <span class="tag" style="background:var(--buy-bg);color:var(--buy)">Buyer</span></div>
-      <div class="note" style="margin-top:3px">${line} Buys ${b.median_units?b.median_units+'-unit projects':'land'}${b.median_land_price?' around '+kmoney(b.median_land_price):''}${b.acq_12m?' · '+b.acq_12m+' lots in 12 mo':''}${b.last_activity?' · last active '+esc(b.last_activity):''}.${(b.people||[]).length?'<br>'+esc(b.people.map(x=>x.name).join(', ')):''}</div></div>`;
+    const why=[];
     for(const b of BUILDERS){
+      if(BHITS.length>=4)break;
       if(qd){const h=(b.phones||[]).find(x=>dig(x.number||x).includes(qd));
-        if(h){hit=card(b,'That number is '+esc(h.number||h)+(h.person?', '+esc(h.person):'')+'.');break}
+        if(h){BHITS.push(b);why.push('That number is '+esc(h.number||h)+(h.person?', '+esc(h.person):'')+'.')}
         continue;}
       const nm=String(b.name||'').toLowerCase(), who=(b.people||[]).find(x=>String(x.name||'').toLowerCase().includes(qs));
       const llc=(b.llc_names||[]).find(n=>String(n||'').toLowerCase().includes(qs));
-      if(nm.includes(qs)||who||llc){hit=card(b,who?esc(who.name)+' is behind this buyer.':llc&&!nm.includes(qs)?'They also buy as '+esc(llc)+'.':'');break}}}
+      if(nm.includes(qs)||who||llc){BHITS.push(b);
+        why.push(who?esc(who.name)+' is behind this buyer.':llc&&!nm.includes(qs)?'They also buy as '+esc(llc)+'.':'')}}
+    hit=BHITS.map((b,i)=>`<button type="button" class="bhit" data-bhit="${i}"><div style="font-weight:700;font-size:13px">${esc(b.name)} <span class="tag" style="background:var(--buy-bg);color:var(--buy)">Buyer</span><span class="bhgo">Open buyer list →</span></div>
+      <div class="note" style="margin-top:3px">${why[i]} Buys ${b.median_units?b.median_units+'-unit projects':'land'}${b.median_land_price?' around '+kmoney(b.median_land_price):''}${b.acq_12m?' · '+b.acq_12m+' lots in 12 mo':''}${b.last_activity?' · last active '+esc(b.last_activity):''}.${(b.people||[]).length?'<br>'+esc(b.people.map(x=>x.name).join(', ')):''}</div></button>`).join('');}
   VIEW=a;if(SEL>=a.length)SEL=0;if(SELID){const si=a.findIndex(p=>p.id===SELID);if(si>=0)SEL=si}
   $('#rows').innerHTML=hit+(a.length?a.map((p,i)=>{const r=R.get(p.id),s=(ST[p.id]||{}).status||'',e=edge(p,r),nlog=ownerLog(p).length;
     return `<button class="row${p.id===SELID?' sel':''}" data-id="${p.id}" data-i="${i}">
@@ -699,7 +707,8 @@ function render(listOnly){
 }
 $('#wrows').addEventListener('click',e=>{const w=e.target.closest('[data-watch]');if(w){e.stopPropagation();toggleWatch(w.dataset.watch);return}
   const b=e.target.closest('.row');if(b)openParcel(b.dataset.id);});
-$('#rows').addEventListener('click',e=>{const w=e.target.closest('[data-watch]');if(w){e.stopPropagation();toggleWatch(w.dataset.watch);return}
+$('#rows').addEventListener('click',e=>{const bh=e.target.closest('[data-bhit]');if(bh){gotoBuyer(BHITS[+bh.dataset.bhit]);return}
+  const w=e.target.closest('[data-watch]');if(w){e.stopPropagation();toggleWatch(w.dataset.watch);return}
   const b=e.target.closest('.row');if(b){if(b.dataset.i!==undefined)setSel(+b.dataset.i);openParcel(b.dataset.id)}});
 $('#head').addEventListener('click',e=>{const b=e.target.closest('[data-sort]');if(!b)return;const k=b.dataset.sort;if(F.sort===k)F.dir*=-1;else{F.sort=k;F.dir=(k==='addr'||k==='zone')?1:-1}SEL=0;render()});
 function setSel(i){if(!VIEW.length)return;SEL=Math.max(0,Math.min(VIEW.length-1,i));SELID=VIEW[SEL].id;hilite();document.querySelectorAll('.row.sel').forEach(x=>x.classList.remove('sel'));const el=$('#rows').children[SEL];if(el){el.classList.add('sel');el.scrollIntoView({block:'nearest'})}}
@@ -734,6 +743,7 @@ function letter(p,r){
   return `${d}\n\n${who}\n${p.mail.join('\n')}\n${p.mcity}, ${p.mst} ${p.mzip}\n\nRe: ${p.addr}, Philadelphia, PA ${p.zip} (OPA ${p.id})\n\nDear ${p.ent?p.name:p.name.split(' ')[0]},\n\nI buy land in your lot's neighborhood and I would like to purchase ${p.addr}. I can offer ${money(r.open)} cash, as-is, with no agent commissions and no contingencies. I pay the closing costs and can settle in about 21 days through a licensed title company.${lien}\n\nIf that number is not right for you, tell me what is. I would rather have the conversation than not.\n\nCall or text ${S.phone||'[phone]'}${S.email?' or email '+S.email:''}.\n\n${S.sender||'[Your name]'}`;
 }
 function openParcel(id,keepMap){
+  if(BMUST&&BMUST.lot!==id)BMUST=null;   // the forced buyer belongs to the lot it was opened from
   if(!keepMap){SELID=id;const si=VIEW.findIndex(p=>p.id===id);if(si>=0){SEL=si;document.querySelectorAll('.row.sel').forEach(x=>x.classList.remove('sel'));const el=$('#rows').children[si];if(el){el.classList.add('sel');el.scrollIntoView({block:'nearest'})}}focusMap(id)}
   const p=P.find(x=>x.id===id),r=R.get(id),st=ST[id]||{};
   const recs=Object.entries(p.records||{});
@@ -932,7 +942,42 @@ function focusMap(id,force){if(!MAP)return;hilite();const p=P.find(x=>x.id===id)
 $('#btnSide').onclick=()=>{const h=document.body.classList.toggle('side-hid');$('#btnSide').textContent=h?'▶ List':'◀ List'};
 
 // ---------- buyers
-let DTAB='lot',BUILDERS=null,PIDX={},GB=null,BPIN=null,BLAST=[];
+let DTAB='lot',BUILDERS=null,PIDX={},GB=null,BPIN=null,BLAST=[],BHITS=[],BMUST=null;
+// The best lot on our list to put in front of this builder: highest scoring one within their buying
+// radius, else the nearest to anything they have built, so the buyer list opens somewhere sensible.
+function bestLotFor(b){
+  const pj=PIDX[b.builder_id]||[],cand=[];
+  for(const p of P){
+    if(p.lat==null||p.pub)continue;
+    const r=R.get(p.id);if(!r||!r.units)continue;
+    let mi=Infinity;
+    for(const x of pj){const d=milesBetween(p.lat,p.lng,x.lat,x.lng);if(d<mi)mi=d}
+    cand.push({p,r,mi});}
+  if(!cand.length)return null;
+  const near=cand.filter(c=>c.mi<=RADIUS_MI);
+  if(near.length){
+    near.sort((x,y)=>y.r.score-x.r.score);
+    for(const c of near.slice(0,25)){            // bounded: a top-5 finish beats a higher lot score
+      const rb=rankBuyers(c.p,BUILDERS,PIDX,{units:c.r.units});
+      if(rb.some(x=>x.builder.builder_id===b.builder_id))return c;}
+    return near[0];}
+  const known=cand.filter(c=>isFinite(c.mi));
+  if(known.length)return known.sort((x,y)=>x.mi-y.mi)[0];
+  return cand.sort((x,y)=>y.r.score-x.r.score)[0];}
+function gotoBuyer(b){
+  if(!b)return;
+  const best=bestLotFor(b);
+  if(!best){toast('No lot on the list can be matched to a buyer yet');return}
+  BMUST={bid:b.builder_id,lot:best.p.id};DTAB='buyers';openParcel(best.p.id);
+  const i=BLAST.findIndex(x=>x.builder.builder_id===b.builder_id);
+  if(i<0){toast('Could not place '+b.name+' against '+best.p.addr);return}
+  const el=$('#drawer').querySelector('.by[data-b="'+i+'"]');
+  if(!el)return;
+  if(el._buildBuyer)el._buildBuyer();
+  el.classList.add('open');el.querySelector('.byh').setAttribute('aria-expanded','true');
+  BPIN=i;showBuyerMap(best.p,BLAST[i],BLAST[i].nearby.length?'near':'radius');
+  el.scrollIntoView({block:'center'});
+  if(best.mi>RADIUS_MI)toast(b.name+' has nothing within '+RADIUS_MI+' mi of our lots. Opened the closest, '+best.p.addr+'.');}
 async function loadBuyers(){try{const [b,g]=await Promise.all([fetch('data/builders.json').then(r=>r.json()),fetch('data/projects.geojson').then(r=>r.json())]);
   BUILDERS=b.builders||[];PIDX=indexProjects(g);ALLP=allProjects(PIDX);MK=new Map();if($('#drawer').classList.contains('on')&&DTAB==='buyers'&&SELID)openParcel(SELID,true)}catch(e){BUILDERS=[]}}
 const zfmt=z=>z?String(z).replace(/^([A-Z]+)(\d)/,'$1-$2'):'';
@@ -940,25 +985,27 @@ const kmoney=n=>n==null?'—':n>=1e6?'$'+(n/1e6).toFixed(2)+'M':'$'+Math.round(n
 const bphones=b=>(b.phones||[]).map(x=>typeof x==='string'?{number:x}:x).filter(x=>x&&x.number);
 const bwho=h=>[h.person,h.type,h.last_seen&&h.last_seen.replace(/^Last reported /,'seen '),h.via==='name'?'name-only match, verify':h.via==='address'?'at registered address':''].filter(Boolean).join(' · ');
 const bemails=b=>(b.emails||[]).map(x=>typeof x==='string'?x:(x.email||'')).filter(Boolean);
-function buyersHTML(p,r){
-  if(BUILDERS===null)return '<div class="note">Loading buyers…</div>';
-  if(!BUILDERS.length)return '<div class="note">No buyer data found. Add <span class="num">builders.json</span> and <span class="num">projects.geojson</span> to <span class="num">web/data</span>.</div>';
-  if(p.lat==null)return '<div class="note">This lot has no map location, so nearby builders cannot be matched.</div>';
-  BLAST=rankBuyers(p,BUILDERS,PIDX,{units:r.units});
-  return `<section><h3>Most likely buyers for this lot</h3>
-    <div class="note" style="margin-bottom:8px">Builders who are buying land around this lot and are likely to buy more. Hover one to see its projects on the map. Tap for the detail.</div>
-    ${BLAST.map((m,i)=>{const b=m.builder,ph=bphones(b),em=bemails(b);
-      return `<div class="by" data-b="${i}">
-      <button class="byh" type="button" aria-expanded="false"><span class="bym">${Math.round(m.match)}</span><span style="min-width:0"><div class="byn">${esc(b.name)}${ph.length?' <span class="tag" style="background:var(--good-bg);color:var(--good)">Tel</span>':''}</div><div class="byr">${esc(m.reason)}</div></span><span class="muted num" style="font-size:11px">▾</span></button>
-      <div class="byd">
-        <div class="rowf" style="margin-top:10px"><button class="btn sm buy" data-bcall="${i}">Call</button><button class="btn sm" data-bmap="${i}">Show projects on map</button></div>
+function buyerDetail(p,r,m,i){const b=m.builder,ph=bphones(b),em=bemails(b);
+  return `<div class="rowf" style="margin-top:10px"><button class="btn sm buy" data-bcall="${i}">Call</button><button class="btn sm" data-bmap="${i}">Show projects on map</button></div>
         <h4>Why ${m.match}</h4>
         ${Object.keys(BUYER_WEIGHTS).map(k=>`<div class="bar" style="grid-template-columns:128px 1fr 46px"><div>${BUYER_LABELS[k]}</div><div class="track"><div class="fill" style="width:${m.parts[k]}%"></div></div><div class="num" style="text-align:right">${Math.round(m.parts[k]*BUYER_WEIGHTS[k]/100)}/${BUYER_WEIGHTS[k]}</div></div>`).join('')}
         <h4>Track record</h4><div class="facts">${[['Lots bought',b.acquisitions],['Last 12 mo',b.acq_12m],['Last active',b.last_activity||'—'],['Median land price',kmoney(b.median_land_price)],['Median units',b.median_units??'—'],['Median sale',kmoney(b.median_sale_price)],['Sold',b.sold+(b.sell_through!=null?' ('+Math.round(b.sell_through*100)+'%)':'')],['Hold',b.median_hold_days!=null?Math.round(b.median_hold_days)+' d':'—'],['Build time',b.median_days_to_complete!=null?Math.round(b.median_days_to_complete)+' d':'—']].map(f=>`<div class="fact"><div class="l">${f[0]}</div><div class="v">${esc(f[1])}</div></div>`).join('')}</div>
         ${m.nearby.length?`<h4>Nearby projects</h4><div class="logl" style="max-height:120px">${m.nearby.map(x=>`<div>${x.miles.toFixed(2)} mi · ${esc(x.address)}${x.zoning?' · '+esc(zfmt(x.zoning)):''}${x.units?' · '+x.units+'u':''}${x.land_price?' · land '+kmoney(x.land_price):''}${x.land_bought?' · '+x.land_bought.slice(0,7):''}</div>`).join('')}</div>`:''}
         <h4>Who to reach</h4><div class="note">${(b.people||[]).length?b.people.map(x=>esc(x.name)+(x.role?' <span class="muted">('+esc(x.role)+')</span>':'')).join(', '):'No people on file.'}${b.registered_address?'<br>'+esc(b.registered_address):''}${ph.map(h=>'<br><span class="num">'+esc(h.number)+'</span> <span class="muted">'+esc(bwho(h))+'</span>').join('')}${em.length?'<br><span class="num">'+em.map(esc).join(', ')+'</span>':''}${b.top_contractor?'<br>Contractor: '+esc(b.top_contractor.trim()):''}</div>
-        ${(b.llc_names||[]).length>1?`<h4>Buys as</h4><div class="note">${b.llc_names.map(esc).join(', ')}</div>`:''}
-      </div></div>`}).join('')}</section>`;
+        ${(b.llc_names||[]).length>1?`<h4>Buys as</h4><div class="note">${b.llc_names.map(esc).join(', ')}</div>`:''}`;}
+function buyersHTML(p,r){
+  if(BUILDERS===null)return '<div class="note">Loading buyers…</div>';
+  if(!BUILDERS.length)return '<div class="note">No buyer data found. Add <span class="num">builders.json</span> and <span class="num">projects.geojson</span> to <span class="num">web/data</span>.</div>';
+  if(p.lat==null)return '<div class="note">This lot has no map location, so nearby builders cannot be matched.</div>';
+  // the detail body is built when a card is opened, so the list lays out quickly
+  BLAST=rankBuyers(p,BUILDERS,PIDX,{units:r.units,must:BMUST&&BMUST.lot===p.id?BMUST.bid:null});
+  const near=BLAST.filter(m=>m.nearby.length).length;
+  return `<section><h3>Buyers for this lot, ranked</h3>
+    <div class="note" style="margin-bottom:8px">Top ${TOP_N} of ${BUILDERS.length} builders, best match first. ${near} of these ${near===1?'has':'have'} bought land within ${RADIUS_MI} mi of here. Hover one to see its projects on the map. Tap for the detail.</div>
+    ${BLAST.map((m,i)=>{const b=m.builder,ph=bphones(b);
+      return `<div class="by${m.nearby.length?'':' far'}" data-b="${i}">
+      <button class="byh" type="button" aria-expanded="false"><span class="bym">${Math.round(m.match)}</span><span style="min-width:0"><div class="byn"><span class="brk">#${m.rank||i+1}</span> ${esc(b.name)}${ph.length?' <span class="tag" style="background:var(--good-bg);color:var(--good)">Tel</span>':''}</div><div class="byr">${esc(m.reason)}</div></span><span class="muted num" style="font-size:11px">▾</span></button>
+      <div class="byd" data-i="${i}"></div></div>`}).join('')}</section>`;
 }
 function clearBuyerMap(){BPIN=null;if(GB&&MAP){GB.clearLayers()}}
 function showBuyerMap(p,m,fit){if(!MAP)return;if(!GB)GB=L.layerGroup().addTo(MAP);GB.clearLayers();const pts=[[p.lat,p.lng]];
@@ -971,12 +1018,15 @@ function showBuyerMap(p,m,fit){if(!MAP)return;if(!GB)GB=L.layerGroup().addTo(MAP
   if(fit)MAP.flyToBounds(fit==='radius'?L.latLng(p.lat,p.lng).toBounds(RADIUS_MI*1609.34*2.1):L.latLngBounds(pts).pad(.25),Object.assign(pads(430,50),{maxZoom:17.5,duration:.6}));}
 function wireBuyers(d,p,r){
   d.querySelectorAll('.by').forEach(el=>{const i=+el.dataset.b,m=BLAST[i];
+    const body=el.querySelector('.byd');
+    const build=()=>{if(body.dataset.built!=='1'){body.innerHTML=buyerDetail(p,r,m,i);body.dataset.built='1';
+      body.querySelector('[data-bmap]').onclick=()=>{BPIN=i;showBuyerMap(p,m,m.nearby.length?'near':'radius')};
+      body.querySelector('[data-bcall]').onclick=()=>openBuyerDesk(p,r,m)}};
     el.onmouseenter=()=>{if(BPIN==null)showBuyerMap(p,m)};
     el.onmouseleave=()=>{if(BPIN==null&&GB)GB.clearLayers()};
     el.querySelector('.byh').onclick=()=>{const open=!el.classList.contains('open');d.querySelectorAll('.by.open').forEach(o=>{o.classList.remove('open');o.querySelector('.byh').setAttribute('aria-expanded','false')});
-      if(open){el.classList.add('open');el.querySelector('.byh').setAttribute('aria-expanded','true');BPIN=i;showBuyerMap(p,m)}else{BPIN=null}};
-    el.querySelector('[data-bmap]').onclick=()=>{BPIN=i;showBuyerMap(p,m,m.nearby.length?'near':'radius')};
-    el.querySelector('[data-bcall]').onclick=()=>openBuyerDesk(p,r,m)});}
+      if(open){build();el.classList.add('open');el.querySelector('.byh').setAttribute('aria-expanded','true');BPIN=i;showBuyerMap(p,m)}else{BPIN=null}};
+    el._buildBuyer=build;});}
 function openBuyerDesk(p,r,m){const d=$('#desk'),b=m.builder,ph=bphones(b),em=bemails(b);
   const who=(b.people||[])[0],first=who?who.name.split(' ')[0].toLowerCase().replace(/^./,c=>c.toUpperCase()):'there';
   const nb=m.nearby[0],log=ownerLog(p);
