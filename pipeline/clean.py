@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 import config
 
 PUBLIC = re.compile(r'CITY OF PHILA|LAND BANK|REDEVELOP|PHILADELPHIA HOUSING|PHADC|GARDEN|REDEVELOPMENT AUTH|REDEVELOPMENT AUTHORITY|HOUSING AUTH|HOUSING DEVELOPMENT CORP|PHILA HOUSING|COMMONWEALTH OF|SCHOOL DISTRICT|UNITED STATES|SEPTA|DEPT OF|GARDENS TRUST|UNIVERSITY|PHILADELPHIA AUTHORITY|PIDC|AMTRAK')
-ENTITY = re.compile(r'\b(LLC|L L C|LL|LP|L P|INC|CORP|CORPORA\w*|CO|COMPANY|TRUST|TR|ASSOC\w*|PARTNERS\w*|HOLDINGS?|PROPERTIES|PROPERTY|INVESTMEN\w*|REALTY|GROUP|CHURCH|MINISTR\w*|FUND\w*|DEVELOP\w*|CONSTRUCTION|ENTERPRISES?|LTD|ESTATE|VENTURES?|CAPITAL|HOMES|ASSN|FOUNDATION|BAPTIST|TEMPLE|MOSQUE|AUTH\w*|BANK|HOUSIN\w*|TABERNACLE|AFFORDABLE|FAMILY|HOLY|CHRIST\w*|GOD|MISSION\w*|CLUB|CENTER|SOCIETY|LEAGUE|INDEPE\w*|SERV\w*|CHURC\w*|COUNCIL|TOWER|COMMUNITY|HUMANITY|ADVE\w*|SEVENTH\S*|BAPTIST|UNITED|TRUSTEES|Y M C A|SQUARE|LOTS|COLLECTIVE|VILLAGE|STREET|ST|AVE)\b')
+ENTITY = re.compile(r'\b(LLC|L L C|LL|LP|L P|INC|CORP|CORPORA\w*|CO|COMPANY|TRUST|TR|ASSOC\w*|PARTNERS\w*|HOLDINGS?|PROPERTIES|PROPERTY|INVESTMEN\w*|REALTY|GROUP|CHURCH|MINISTR\w*|FUND\w*|DEVELOP\w*|CONSTRUCTION|ENTERPRISES?|LTD|ESTATE|VENTURES?|CAPITAL|HOMES|ASSN|FOUNDATION|BAPTIST|TEMPLE|MOSQUE|AUTH\w*|BANK|HOUSIN\w*|TABERNACLE|AFFORDABLE|FAMILY|HOLY|CHRIST\w*|GOD|MISSION\w*|CLUB|CENTER|SOCIETY|LEAGUE|INDEPE\w*|SERV\w*|CHURC\w*|COUNCIL|TOWER|COMMUNITY|HUMANITY|ADVE\w*|SEVENTH\S*|BAPTIST|UNITED|TRUSTEES|Y M C A|SQUARE|LOTS|COLLECTIVE|VILLAGE|STREET|ST|AVE|HOME|HUMAN|MAINTENANCE|MANAGEMENT|MGMT|BUILDERS|CONTRACTING|ACQUISITI\w*|EQUITIES|PARTNERSHIP|PLLC|LLLP|AFRICAN|EPISCOPAL|METHODIST|PRESBYTERIAN|CATHOLIC|LUTHERAN|SYNAGOGUE|CEMETERY|HOSPITAL|SCHOOL|ACADEMY|CHARTER|CDC|HDC|URBAN|RENAISSANCE|REVITAL\w*|PRESERVATION|CONSERVANCY|NEIGHBORHOOD|COALITION|INSTITUTE|ACADEMIES)\b')
 SMALL = {'Llc':'LLC','Lp':'LP','Inc':'Inc.','Ii':'II','Iii':'III','Jr':'Jr.','Sr':'Sr.','Pa':'PA','Nj':'NJ','Ny':'NY','Ste':'Ste','Po':'PO','Ll':'LLC','Tr':'Trust'}
 def tc(s):
     s = re.sub(r'\s+', ' ', s.strip())
@@ -19,10 +19,40 @@ def num(s):
     except: return None
 def date(s):
     return s[:10] if s else None
+SUFFIX = {'JR', 'SR', 'II', 'III', 'IV', 'V', 'MD', 'DDS', 'ESQ'}
+TRAILER = {'ETAL', 'ET', 'AL', 'TR', 'TRUSTEE', 'TRUSTEES', 'ESTATE', 'OF', 'DECD', 'DECEASED', 'HEIRS', 'THE'}
+# OPA appends how the deed is held. These are not part of anybody's name: S/M single man,
+# H/W husband and wife, T/E tenants by entirety, ET UX and wife, ET VIR and husband.
+MARKER = re.compile(r'\b(S\s*/\s*[MW]|[HW]\s*/\s*[HW]|T\s*/\s*E|ET\s*UX|ET\s*VIR|JT\s*TEN|TEN\s*(COM|ENT))\b')
+
 def person(raw):
-    p = raw.split()
-    if len(p) >= 2: p = p[1:] + p[:1]
-    return tc(' '.join(p))
+    """OPA writes an owner as 'LAST FIRST MIDDLE', but not always, and sometimes two owners in one field.
+
+    A skip trace matches on the name, so the word order has to be right:
+      GARRETT, LAURA            the comma says which part is the surname
+      JOHN N NICHOLSON          a middle initial means it already reads first-to-last
+      BARBOUR-KNIGHT SHEKELA M  trailing initial, so this one is surname first
+      HAYES PARRIS&BERTHA       two owners; trace the first and keep the second as a co-owner
+    """
+    txt = MARKER.sub(' ', str(raw or '').upper())
+    if '&' in txt: txt = txt.split('&', 1)[0]
+    txt = re.sub(r"[^A-Z0-9,'\- ]", ' ', txt)
+    if ',' in txt:
+        last, _, first = txt.partition(',')
+        return tc(' '.join((first + ' ' + last).split()))
+    p = [w for w in txt.split() if w and w not in TRAILER]
+    suf = [w for w in p if w in SUFFIX]
+    p = [w for w in p if w not in SUFFIX]
+    # Rotate the surname to the back, unless a middle initial shows it is already in reading order.
+    if len(p) >= 2 and not (len(p) == 3 and len(p[1]) == 1):
+        p = p[1:] + p[:1]
+    return tc(' '.join(p + suf))
+
+def co_owner(raw):
+    """The second person when OPA crams two owners into one field."""
+    txt = MARKER.sub(' ', str(raw or '').upper())
+    if '&' not in txt: return ''
+    return tc(re.sub(r"[^A-Z0-9'\- ]", ' ', txt.split('&', 1)[1]).strip()) 
 
 def zip5(z):
     """OPA stores zips as numbers, so New Jersey and New England zips lose their leading zero."""
@@ -37,7 +67,9 @@ def s(v):
     return str(v).strip()
 
 def is_target(r):
-    return (s(r.get('zip_code'))[:5] in config.ZIPS and s(r.get('zoning')).replace('-', '') in config.ZONING
+    return (s(r.get('zip_code'))[:5] in config.ZIPS
+            # a blank code is let through here: pipeline.zoning_fill looks it up, then run.py narrows
+            and (config.ZONING is None or not s(r.get('zoning')) or s(r.get('zoning')).replace('-', '') in config.ZONING)
             and s(r.get('category_code')) in config.LAND_CATEGORY_CODES
             and s(r.get('building_code_description')).upper() not in config.EXCLUDE_DESCRIPTIONS)
 

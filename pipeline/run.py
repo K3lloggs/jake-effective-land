@@ -43,6 +43,13 @@ def main():
         print("Fetching OPA..."); rows = fetch_opa()
     rows = [r for r in rows if is_target(r)]
     recs = clean(rows)
+    blank = sum(1 for r in recs if not r.get("zone"))
+    if blank and not a.from_csv:
+        print(f"Looking up zoning for {blank} lots the property record leaves blank...")
+        from pipeline.zoning_fill import fill
+        fill(recs)
+    if config.ZONING is not None:   # narrow only now, so a blank that turns out to be RM-1 is kept
+        recs = [r for r in recs if str(r.get("zone") or "").replace("-", "") in config.ZONING]
     print(f"{len(recs)} target parcels")
     if not a.no_enrich and not a.from_csv:
         print("Cross-referencing..."); enrich(recs)
@@ -57,8 +64,11 @@ def main():
     (SNAP / f"{stamp}.json").write_text(json.dumps(recs, separators=(",", ":")))
     if not a.no_enrich and not a.from_csv:
         try:
-            from pipeline.outlines import build
-            print("Fetching property outlines..."); build(recs)
+            from pipeline.outlines import build, fill_areas
+            print("Fetching property outlines..."); shapes = build(recs)
+            if fill_areas(recs, shapes):   # sizes changed, so save the lots again
+                OUT.write_text(json.dumps(recs, separators=(",", ":")))
+                (SNAP / f"{stamp}.json").write_text(json.dumps(recs, separators=(",", ":")))
         except Exception as e: print(f"  outlines    SKIPPED: {str(e)[:160]}")
     ch = diff(old, recs)
     (SNAP / f"{stamp}.changes.json").write_text(json.dumps(ch, indent=1))

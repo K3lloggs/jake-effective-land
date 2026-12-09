@@ -76,7 +76,8 @@ h1 b{background:var(--accent);color:var(--accent-ink);padding:2px 7px;margin-rig
 .muted{color:var(--ink3)} .up{color:var(--good)} .dn{color:var(--bad)}
 .pill{display:inline-flex;align-items:center;justify-content:space-between;gap:4px;width:44px;padding:2px 6px;border-radius:2px;font-family:var(--mono);font-weight:700;font-size:12px}
 .pill small{font-size:9px;opacity:.8}
-.t-A{color:var(--good);background:var(--good-bg)} .t-B{color:var(--mid);background:var(--mid-bg)} .t-C{color:var(--warn);background:var(--warn-bg)} .t-D,.t-P{color:var(--low);background:var(--low-bg)}
+.t-A{color:var(--good);background:var(--good-bg)} .t-B{color:var(--mid);background:var(--mid-bg)} .t-C{color:var(--warn);background:var(--warn-bg)} .t-D,.t-P,.t-X{color:var(--low);background:var(--low-bg)}
+.t-Z{color:#6f86a8;background:rgba(111,134,168,.16)}
 .tag{display:inline-block;font-family:var(--mono);font-size:9.5px;font-weight:600;padding:1px 5px;border-radius:2px;background:var(--low-bg);color:var(--ink2);text-transform:uppercase;letter-spacing:.04em}
 .tag.lien{background:var(--bad-bg);color:var(--bad)} .tag.asm{background:var(--mid-bg);color:var(--mid)}
 .dot{display:block;width:7px;height:7px;border-radius:50%;background:var(--hair2)}
@@ -439,7 +440,7 @@ body.resizing{user-select:none}
 <div class="mapctl">
   <button class="btn" id="btnSide" title="Show or hide the list">◀ List</button>
   <div class="seg" id="segBase" role="group" aria-label="Map style"></div>
-  <div class="legend"><span><i style="background:#27c07d"></i>Prime</span><span><i style="background:#4aa8ff"></i>Strong</span><span><i style="background:#f0a020"></i>Maybe</span><span><i style="background:#8c98a3"></i>Pass</span><span><i style="border:2px solid #f0524f;width:6px;height:6px"></i>Tax lien</span></div>
+  <div class="legend"><span><i style="background:#27c07d"></i>Prime</span><span><i style="background:#4aa8ff"></i>Strong</span><span><i style="background:#f0a020"></i>Maybe</span><span><i style="background:#8c98a3"></i>Pass</span><span><i style="background:#6f86a8;border:1px dashed #cfd8e6"></i>Needs zoning</span><span><i style="border:2px solid #f0524f;width:6px;height:6px"></i>Tax lien</span><span><i style="border:1px dashed #8c98a3;background:transparent"></i>Public owner</span></div>
 </div>
 <div class="wrap" id="wrap">
   <div class="wsz" id="wsz" title="Drag to set the panel width"></div>
@@ -465,6 +466,7 @@ body.resizing{user-select:none}
       <div class="paneb pbf" id="paneb-filters">
         <div class="seg" id="segZip" role="group" aria-label="Zip code"></div>
         <div class="seg" id="segTier" role="group" aria-label="Tier"></div>
+        <label class="chk" style="gap:8px"><span>Zoning</span><select id="fZone" style="flex:1;min-width:0"></select></label>
         <label class="chk"><input type="checkbox" id="fPrivate" checked> Private owners only</label>
         <label class="chk"><input type="checkbox" id="fFour"> 4 units only</label>
         <label class="chk"><input type="checkbox" id="fTel"> Has phone / email</label>
@@ -520,7 +522,7 @@ function load(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==nul
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 let S=Object.assign({},DEFAULTS,load('jel.settings',{}));
 let ST=load('jel.state',{});
-const F={q:'',zip:'All',tier:'All',priv:true,four:false,tel:false,inview:false,watch:false,sort:'score',dir:-1};
+const F={q:'',zip:'All',tier:'All',zone:'All',priv:true,four:false,tel:false,inview:false,watch:false,sort:'score',dir:-1};
 let SEL=0,VIEW=[];
 const watched=id=>!!(ST[id]||{}).watch;
 function toggleWatch(id){const on=!watched(id);setLot(id,{watch:on});render();toast(on?'Added to watchlist':'Removed from watchlist');
@@ -528,28 +530,76 @@ function toggleWatch(id){const on=!watched(id);setLot(id,{watch:on});render();to
 const dig=s=>String(s||'').replace(/\D/g,'');
 const phoneQ=q=>{let d=dig(q);if(d.length===11&&d[0]==='1')d=d.slice(1);   // a pasted +1
   return d.length>=7&&!/[a-z]/i.test(q)?d:null;};
-const lotPhones=p=>p.contacts?(p.contacts.phones||[]).map(h=>dig(h.number)):[];
+const sText=p=>p._s||(p._s=[p.addr,p.owner,p.owner2,p.name,p.name2,p.id,p.zip,p.mcity,p.mst,
+  p.contacts&&p.contacts.found_name,p.contacts&&(p.contacts.emails||[]).join(' '),
+  p.llc&&p.llc.legal_name,p.llc&&p.llc.number,p.llc&&p.llc.address,
+  p.llc&&(p.llc.officers||[]).map(o=>o.name+' '+(o.emails||[]).join(' ')).join(' ')].filter(Boolean).join(' ').toLowerCase());
+const lotPhones=p=>phonesOf(p).map(h=>dig(h.number));
 const edge=(p,r)=>r.units&&r.spread!=null?r.spread:null;   // profit room: what builders pay nearby minus our target bid
 const kdol=n=>(n<0?'-':'+')+'$'+Math.round(Math.abs(n)/1000)+'k';
 const COLS=[['score','Score',''],['target','Target',''],['edge','Profit',''],['units','Units',''],['area','Lot',''],['mv','Resale',''],['addr','Address','']];
 let R=new Map();
 let ALLP=null,MK=new Map();   // builder land purchases, and the market around each lot
 function rescore(){R=new Map();for(const p of P){if(ALLP&&!MK.has(p.id))MK.set(p.id,marketFor(p,ALLP));R.set(p.id,scoreParcel(p,ST[p.id],S,ALLP?MK.get(p.id):null));}}
-const TIER_NAME={A:'Prime',B:'Strong',C:'Maybe',D:'Pass',P:'Public'};
+const TIER_NAME={A:'Prime',B:'Strong',C:'Maybe',D:'Pass',P:'Public',Z:'Zoning?',X:'Not housing'};
 const STATUS={'':'Not contacted',queued:'Queued',emailed:'Emailed',sent:'Letter sent',called:'Called, no answer',voicemail:'Left voicemail',callback:'Call back',interested:'Interested',replied:'Replied',dead:'Not interested',wrong:'Wrong number',dnc:'Do not contact'};
 const CLOSED=['dead','wrong','dnc'];
 let SERVER=null;   // set when the page is served by server.py: shared state and email sending
 async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);return r.json()}
 function addNote(id,detail,kind){const t=(detail||'').trim();if(!t)return false;setLot(id,{},{type:kind||'note',detail:t});return true}
-function logHTML(log){return `<div class="logl">${log.slice().reverse().map(l=>`<div><span class="muted">${esc(l.t)}${l.by?' · '+esc(l.by):''}</span><br>${esc(l.detail||l.type)}</div>`).join('')}</div>`}
+const LOGK={note:'Note',call:'Call',buyer:'Buyer',email:'Email',letter:'Letter',sms:'Text'};
+function logHTML(log){return `<div class="logl">${log.slice().reverse().map(l=>`<div><span class="muted">${esc(l.t)}${l.by?' · '+esc(l.by):''}${LOGK[l.type]?' · '+LOGK[l.type]:''}${l.lot?' · on '+esc(l.lot):''}</span><br>${esc(l.detail||l.type)}</div>`).join('')}</div>`}
+// A note is part of one conversation with one owner, so the call desk, the buyer desk and a lot's
+// own page all show the same trail. Notes stay stored on the lot they were typed on; this merges
+// them per owner on read, dropping the duplicates that a call outcome writes across sibling lots.
+let LOGC=null;
+function logIndex(){
+  if(LOGC)return LOGC;
+  LOGC=new Map();
+  for(const x of P){const lg=(ST[x.id]||{}).log;if(!lg||!lg.length)continue;
+    const k=x.owner+'|'+x.mzip,a=LOGC.get(k)||[];
+    for(const l of lg)a.push(Object.assign({},l,{lotid:x.id,lotaddr:x.addr}));
+    LOGC.set(k,a);}
+  for(const [k,a] of LOGC){const seen=new Set(),out=[];
+    for(const l of a.sort((x,y)=>x.t<y.t?-1:x.t>y.t?1:0)){
+      const sig=l.t+'|'+(l.type||'')+'|'+(l.detail||'');
+      if(seen.has(sig))continue;seen.add(sig);out.push(l);}
+    LOGC.set(k,out);}
+  return LOGC;}
+function ownerLog(p){return (logIndex().get(p.owner+'|'+p.mzip)||[]).map(l=>Object.assign({},l,{lot:l.lotid===p.id?'':l.lotaddr}));}
+function logSection(p,empty){const L=ownerLog(p);return L.length?logHTML(L):`<div class="note" style="margin-top:8px">${empty}</div>`}
 function setLot(ids,patch,log){ids=[].concat(ids);
   for(const id of ids){const cur=Object.assign({},ST[id],patch);if(log)cur.log=(cur.log||[]).concat([Object.assign({t:new Date().toISOString().slice(0,16).replace('T',' ')},log)]);ST[id]=cur}
-  save('jel.state',ST);if(SERVER)api('/api/lot',{ids,patch,log}).catch(()=>toast('Could not save to the server'));}
+  LOGC=null;save('jel.state',ST);if(SERVER)api('/api/lot',{ids,patch,log}).catch(()=>toast('Could not save to the server'));}
 const tel=n=>'tel:+1'+String(n).replace(/\D/g,'').slice(-10);
 const suppressed=(kind,v)=>SERVER&&SERVER.suppress[kind].includes(kind==='phones'?String(v).replace(/\D/g,'').slice(-10):String(v).toLowerCase());
-function phonesOf(p){if(!p.contacts)return[];const M={jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11};
-  return p.contacts.phones.filter(h=>!suppressed('phones',h.number)).map(h=>{const m=/([A-Za-z]{3})[a-z]*\s+(\d{4})/.exec(h.last_seen||'');return Object.assign({},h,{when:m?(+m[2])*12+(M[m[1].toLowerCase()]||0):0})}).sort((a,b)=>b.when-a.when);}
-const emailOf=p=>p.contacts?(p.contacts.emails||[]).find(m=>!suppressed('emails',m)):null;
+const officers=p=>((p.llc||{}).officers)||[];
+function phonesOf(p){const M={jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11},seen=new Set();
+  const ok=(p.contacts||{}).match==='matched'?2:0;   // the trace found someone else at the address: do not lead with them
+  const raw=[].concat((((p.contacts||{}).phones)||[]).map(h=>Object.assign({},h,{trust:ok})),
+    ...officers(p).map(o=>(o.phones||[]).map(h=>Object.assign({},h,{who:o.name,role:o.role||'',via:'officer',trust:2}))));
+  return raw.filter(h=>{if(!h||!h.number||suppressed('phones',h.number))return false;
+      const d=dig(h.number).slice(-10);if(seen.has(d))return false;seen.add(d);return true})
+    .map(h=>{const m=/([A-Za-z]{3})[a-z]*\s+(\d{4})/.exec(h.last_seen||'');return Object.assign({},h,{when:m?(+m[2])*12+(M[m[1].toLowerCase()]||0):0})})
+    .sort((a,b)=>(b.trust||0)-(a.trust||0)||b.when-a.when);}
+const emailsOf=p=>[].concat((((p.contacts||{}).emails)||[]).map(m=>({m,who:(p.contacts||{}).found_name||'',trust:(p.contacts||{}).match==='matched'?2:0})),
+    ...officers(p).map(o=>(o.emails||[]).map(m=>({m,who:o.name,trust:2}))))
+  .filter(x=>x.m&&!suppressed('emails',x.m)).sort((a,b)=>b.trust-a.trust);
+const emailOf=p=>(emailsOf(p)[0]||{}).m||null;
+// Who you are actually calling, and how sure we are it is the right person.
+function reach(p){const c=p.contacts||{};
+  if(c.match==='matched'&&(c.phones||[]).length)return{name:c.found_name||p.name,matched:true,label:''};
+  const o=officers(p).find(x=>(x.phones||[]).length||(x.emails||[]).length);
+  if(o)return{name:o.name,matched:true,officer:true,
+    label:(o.role?o.role+' of ':'listed with the state for ')+p.name+((p.llc||{}).number?' · entity '+p.llc.number:'')};
+  if((c.phones||[]).length||(c.emails||[]).length)return{name:c.found_name||p.name,matched:false,
+    label:'the skip trace found '+(c.found_name||'someone else')+' at this address, owner on record is '+p.name};
+  return null;}
+function llcHTML(p){const L=p.llc;if(!L)return '';const off=L.officers||[];
+  return `<div class="box" style="margin-top:8px"><div class="note" style="margin-bottom:6px">Behind the company${L.number?` · entity <span class="num">${esc(L.number)}</span>`:''}${L.county?' · '+esc(L.county)+' County':''}${L.source?' · from '+esc({builders:'your buyer list',opendata:'PA open data',registry:'the PA state registry'}[L.source]||L.source):''}</div>
+    ${L.address?`<div class="note" style="margin-bottom:6px">Registered office: ${esc(L.address)}</div>`:''}
+    ${off.length?off.map(o=>`<div style="padding:3px 0"><span style="font-weight:600">${esc(o.name)}</span>${o.role?` <span class="muted">${esc(o.role)}</span>`:''}${(o.phones||[]).length?'':' <span class="muted">· no phone yet</span>'}</div>`).join('')
+      :'<div class="note">No officers on file yet. Run <span class="num">python -m pipeline.llc_people --officers --trace</span>.</div>'}</div>`}
 const sameOwner=p=>P.filter(x=>x.owner===p.owner&&x.mzip===p.mzip).map(x=>x.id);
 
 let MAP=null,NOVIEW=false;
@@ -557,17 +607,19 @@ const MOB=()=>matchMedia('(max-width:800px)').matches,TOUCH=matchMedia('(hover:n
 function pads(right,v){if(MOB())return {paddingTopLeft:[24,70],paddingBottomRight:[24,Math.round(innerHeight*(document.body.classList.contains('dopen')?.64:.2))]};return {paddingTopLeft:[document.body.classList.contains('side-hid')?30:PL.w+30,v],paddingBottomRight:[right,v]}}
 function sheet(open){document.body.classList.toggle('sheet-open',!!open)}
 function filtered(){
-  const q=F.q.trim().toLowerCase(),qd=phoneQ(F.q);
+  const q=F.q.trim().toLowerCase(),qd=phoneQ(F.q),qt=q.split(/\s+/).filter(Boolean);
   let a=P.filter(p=>{
     const r=R.get(p.id);
     if(F.zip!=='All'&&p.zip!==F.zip)return false;
     if(F.priv&&p.pub)return false;
     if(F.tier!=='All'&&r.tier!==F.tier)return false;
+    if(F.zone==='Priceable'){if(!zoneModeled(p.zone))return false}
+    else if(F.zone!=='All'&&(p.zone||'(none)')!==F.zone)return false;
     if(F.four&&r.units!==4)return false;
     if(F.tel&&!p.contacts)return false;
     if(F.watch&&!watched(p.id))return false;
-    if(q&&!(p.addr.toLowerCase().includes(q)||p.owner.toLowerCase().includes(q)||p.id.includes(qd||q)
-      ||(p.contacts&&(qd?lotPhones(p).some(d=>d.includes(qd)):JSON.stringify(p.contacts).toLowerCase().includes(q)))))return false;
+    if(q){ if(qd){ if(!(lotPhones(p).some(d=>d.includes(qd))||p.id.includes(qd)))return false; }
+      else { const s=sText(p); if(!qt.every(w=>s.includes(w)))return false; } }
     if(F.inview&&!NOVIEW&&MAP&&p.lat&&!MAP.getBounds().contains([p.lat,p.lng]))return false;
     return true;
   });
@@ -577,17 +629,28 @@ function filtered(){
   else a.sort((x,y)=>F.dir*(key(x)-key(y)));
   return a;
 }
+let _zips=null;
+const ZIPS=()=>_zips||(_zips=['All',...[...new Set(P.map(p=>p.zip))].filter(Boolean).sort()]);
+let _zones=null;
+// Zoning codes present in the data, commonest first, so the ones worth filtering to are at the top.
+function ZONES(){if(_zones)return _zones;const c={};
+  for(const p of P){const z=p.zone||'(none)';c[z]=(c[z]||0)+1}
+  return _zones=[['All',P.length],['Priceable',P.filter(p=>zoneModeled(p.zone)).length],
+    ...Object.entries(c).sort((a,b)=>b[1]-a[1])];}
 function seg(el,opts,cur,on){el.innerHTML=opts.map(o=>`<button type="button" aria-pressed="${o===cur}">${esc(o==='All'?'All':TIER_NAME[o]||o)}</button>`).join('');
   [...el.children].forEach((b,i)=>b.onclick=()=>on(opts[i]));}
 function render(listOnly){
-  seg($('#segZip'),['All','19104','19146','19125'],F.zip,v=>{F.zip=v;render()});
-  seg($('#segTier'),['All','A','B','C','D'],F.tier,v=>{F.tier=v;render()});
+  seg($('#segZip'),ZIPS(),F.zip,v=>{F.zip=v;render()});
+  seg($('#segTier'),['All','A','B','C','D','Z'],F.tier,v=>{F.tier=v;render()});
+  const zs=$('#fZone');
+  if(zs.options.length!==ZONES().length)zs.innerHTML=ZONES().map(([z,n])=>`<option value="${esc(z)}">${esc(z)} (${n})</option>`).join('');
+  zs.value=F.zone;zs.onchange=()=>{F.zone=zs.value;render()};
   const a=filtered();
   const rs=a.map(p=>R.get(p.id));
   const prime=rs.filter(r=>r.tier==='A').length, four=rs.filter(r=>r.units===4).length;
   const t=rs.map(r=>r.target).filter(x=>x>0).sort((x,y)=>x-y);const med=t.length?t[Math.floor(t.length/2)]:null;
   const openSum=rs.filter(r=>r.tier==='A').reduce((s,r)=>s+r.open,0);
-  const cnt={A:0,B:0,C:0,D:0};rs.forEach(r=>{if(cnt[r.tier]!=null)cnt[r.tier]++});const tot=Math.max(1,cnt.A+cnt.B+cnt.C+cnt.D);
+  const cnt={A:0,B:0,C:0,D:0,Z:0};rs.forEach(r=>{if(cnt[r.tier]!=null)cnt[r.tier]++});const tot=Math.max(1,cnt.A+cnt.B+cnt.C+cnt.D+cnt.Z);
   const liens=rs.filter(r=>r.lien).length;
   const M=n=>n>=1e6?'$'+(n/1e6).toFixed(2)+'M':money(n);
   const W=P.filter(p=>watched(p.id)).sort((x,y)=>R.get(y.id).score-R.get(x.id).score),nw=W.length;
@@ -597,12 +660,12 @@ function render(listOnly){
       <div><span class="pill t-${r.tier}">${r.score}<small>${r.tier}</small></span></div>
       <div class="c-main"><div class="l1"><span class="a1">${esc(p.addr)}</span><span class="tgt num">${r.units?money(r.target):'—'}</span></div>
         <div class="l2 num">${r.units}u · ${r.resale?'sells ~$'+Math.round(r.resale/1000)+'k':'no price'}${s?' · '+esc(STATUS[s]):''}</div>
-        <div class="l3">${esc(p.name)}${p.contacts?` · <span class="num up">${esc((phonesOf(p)[0]||{}).number||emailOf(p)||'')}</span>`:''}</div></div>
+        <div class="l3">${esc(p.name)}${phonesOf(p).length||emailOf(p)?` · <span class="num up">${esc((phonesOf(p)[0]||{}).number||emailOf(p)||'')}</span>`:''}</div></div>
       <div class="c-dot"><span class="star on" data-watch="${p.id}" role="button" tabindex="-1" title="Remove from watchlist">&#9733;</span></div>
     </button>`}).join(''):'<div class="note" style="padding:10px 8px">Nothing here yet. Click the <span class="star on">&#9733;</span> on any lot, or press <kbd>w</kbd> with one selected.</div>';
   $('#fWatchN').textContent=nw?'Watchlist ('+nw+')':'Watchlist';
   $('#grabText').textContent=a.length.toLocaleString()+' lots · '+prime+' prime · '+four+' four-unit';
-  const act=[F.zip!=='All'&&F.zip,F.tier!=='All'&&TIER_NAME[F.tier],F.priv&&'private owners',F.four&&'4-unit',F.tel&&'has contact',F.inview&&'in map view',F.watch&&'watchlist',F.q&&'"'+F.q+'"'].filter(Boolean);
+  const act=[F.zip!=='All'&&F.zip,F.tier!=='All'&&TIER_NAME[F.tier],F.zone!=='All'&&('zoning '+F.zone),F.priv&&'private owners',F.four&&'4-unit',F.tel&&'has contact',F.inview&&'in map view',F.watch&&'watchlist',F.q&&'"'+F.q+'"'].filter(Boolean);
   $('#infoFilters').textContent=act.length?act.join(' · '):'All lots';
   $('#infoInsights').textContent=money(med)+' median · '+liens+' liens';
   $('#infoLots').textContent=a.length.toLocaleString()+' of '+P.length;
@@ -612,20 +675,24 @@ function render(listOnly){
   ].map(x=>`<div class="stat"><div class="l">${x[0]}</div><div class="v ${x[2]}">${x[1]}</div></div>`).join('')+
   `<div class="stat wide"><div class="l">Tier depth</div><div class="depth">${['A','B','C','D'].map(k=>`<i class="${k}" style="width:${cnt[k]/tot*100}%"></i>`).join('')}</div><div class="dl">${['A','B','C','D'].map(k=>`<span>${TIER_NAME[k]} ${cnt[k]}</span>`).join('')}</div></div>`;
   $('#head').innerHTML='<span>Sort</span>'+COLS.map(c=>`<div class="${c[2]}">${c[0]?`<button type="button" data-sort="${c[0]}" class="${F.sort===c[0]?'on':''}">${c[1]}${F.sort===c[0]?(F.dir<0?' ▼':' ▲'):''}</button>`:c[1]}</div>`).join('');
-  let hit='';const qd=phoneQ(F.q);
-  if(qd&&BUILDERS&&BUILDERS.length){
-    for(const b of BUILDERS){const h=(b.phones||[]).find(x=>dig(x.number||x).includes(qd));
-      if(!h)continue;
-      hit=`<div class="box" style="margin:6px 4px 8px"><div style="font-weight:700;font-size:13px">${esc(b.name)} <span class="tag" style="background:var(--buy-bg);color:var(--buy)">Buyer</span></div>
-        <div class="note" style="margin-top:3px">That number is ${esc(h.number||h)}${h.person?', '+esc(h.person):''}. Buys ${b.median_units?b.median_units+'-unit projects':'land'}${b.median_land_price?' around '+kmoney(b.median_land_price):''}${b.acq_12m?' · '+b.acq_12m+' lots in 12 mo':''}${b.last_activity?' · last active '+esc(b.last_activity):''}.</div></div>`;
-      break;}}
+  let hit='';const qd=phoneQ(F.q),qs=F.q.trim().toLowerCase();
+  if(BUILDERS&&BUILDERS.length&&(qd||qs.length>=4)){
+    const card=(b,line)=>`<div class="box" style="margin:6px 4px 8px"><div style="font-weight:700;font-size:13px">${esc(b.name)} <span class="tag" style="background:var(--buy-bg);color:var(--buy)">Buyer</span></div>
+      <div class="note" style="margin-top:3px">${line} Buys ${b.median_units?b.median_units+'-unit projects':'land'}${b.median_land_price?' around '+kmoney(b.median_land_price):''}${b.acq_12m?' · '+b.acq_12m+' lots in 12 mo':''}${b.last_activity?' · last active '+esc(b.last_activity):''}.${(b.people||[]).length?'<br>'+esc(b.people.map(x=>x.name).join(', ')):''}</div></div>`;
+    for(const b of BUILDERS){
+      if(qd){const h=(b.phones||[]).find(x=>dig(x.number||x).includes(qd));
+        if(h){hit=card(b,'That number is '+esc(h.number||h)+(h.person?', '+esc(h.person):'')+'.');break}
+        continue;}
+      const nm=String(b.name||'').toLowerCase(), who=(b.people||[]).find(x=>String(x.name||'').toLowerCase().includes(qs));
+      const llc=(b.llc_names||[]).find(n=>String(n||'').toLowerCase().includes(qs));
+      if(nm.includes(qs)||who||llc){hit=card(b,who?esc(who.name)+' is behind this buyer.':llc&&!nm.includes(qs)?'They also buy as '+esc(llc)+'.':'');break}}}
   VIEW=a;if(SEL>=a.length)SEL=0;if(SELID){const si=a.findIndex(p=>p.id===SELID);if(si>=0)SEL=si}
-  $('#rows').innerHTML=hit+(a.length?a.map((p,i)=>{const r=R.get(p.id),s=(ST[p.id]||{}).status||'',e=edge(p,r),nlog=((ST[p.id]||{}).log||[]).length;
+  $('#rows').innerHTML=hit+(a.length?a.map((p,i)=>{const r=R.get(p.id),s=(ST[p.id]||{}).status||'',e=edge(p,r),nlog=ownerLog(p).length;
     return `<button class="row${p.id===SELID?' sel':''}" data-id="${p.id}" data-i="${i}">
       <div class="c-score"><span class="pill t-${r.tier}">${r.score}<small>${r.tier}</small></span></div>
-      <div class="c-main"><div class="l1"><span class="a1">${esc(p.addr)}</span>${r.tags.filter(t=>t!=='Public owner').slice(0,2).map(t=>`<span class="tag ${t==='Tax lien'?'lien':t==='Assemblage'?'asm':''}">${t==='Tax lien'?'Lien':t==='Assemblage'?'Asm':t==='Recent buyer'?'Recent':'Exempt'}</span>`).join('')}<span class="tgt num">${r.units?money(r.target):'—'}</span></div>
+      <div class="c-main"><div class="l1"><span class="a1">${esc(p.addr)}</span>${r.tags.filter(t=>t!=='Public owner').slice(0,2).map(t=>`<span class="tag ${t==='Tax lien'?'lien':t==='Assemblage'?'asm':''}">${t==='Tax lien'?'Lien':t==='Assemblage'?'Asm':t==='Recent buyer'?'Recent':t==='Zoning not modeled'?'Zone?':'Exempt'}</span>`).join('')}<span class="tgt num">${r.units?money(r.target):'—'}</span></div>
         <div class="l2 num">${esc(p.zone.replace(/^RM/,'RM-'))} · ${p.area==null?'—':Math.round(p.area).toLocaleString()} sf · ${p.fr==null?'—':(+p.fr.toFixed(1))+"'"} · <span style="${r.units===4?'color:var(--accent);font-weight:700':''}">${r.units}u</span> · ${r.resale?'sells ~$'+Math.round(r.resale/1000)+'k':'no price yet'} · <span class="${e==null?'muted':e>=0?'up':'dn'}">${e==null?'—':kdol(e)}</span></div>
-        <div class="l3">${esc(p.name)}${p.contacts?` · <span class="num up">${esc((phonesOf(p)[0]||{}).number||emailOf(p)||'')}</span>`:''}</div></div>
+        <div class="l3">${esc(p.name)}${phonesOf(p).length||emailOf(p)?` · <span class="num up">${esc((phonesOf(p)[0]||{}).number||emailOf(p)||'')}</span>`:''}</div></div>
       <div class="c-dot"><span class="star${watched(p.id)?' on':''}" data-watch="${p.id}" role="button" tabindex="-1" title="${watched(p.id)?'Remove from watchlist':'Add to watchlist'}">&#9733;</span><span class="dot s-${s}" title="${esc(STATUS[s]+(nlog?' · '+nlog+' logged':''))}"${nlog?' data-log':''}></span></div>
     </button>`}).join(''):(hit?'<div class="note" style="padding:10px 6px">No lot matches that number. It is a buyer\'s.</div>':'<div class="empty">No lots match these filters. Clear the search or turn off a filter.</div>'));
   if(!listOnly)drawMap();
@@ -671,13 +738,13 @@ function openParcel(id,keepMap){
   const p=P.find(x=>x.id===id),r=R.get(id),st=ST[id]||{};
   const recs=Object.entries(p.records||{});
   const gq=encodeURIComponent(p.addr+', Philadelphia, PA '+p.zip);
-  const raw=[['OPA number',p.id],['Category',p.cat],['OPA description',p.bdesc],['Zoning',p.zone],['Lot size',sf(p.area)],['Frontage',ft(p.fr)],['Depth',ft(p.dp)],['Shape',({E:'Rectangular',A:'Irregular',B:'Grossly irregular',C:'Triangular'})[p.shape]||p.shape],['Topography code',p.topo||'—'],['View code',p.view||'—'],
+  const raw=[['OPA number',p.id],['Category',p.cat],['OPA description',p.bdesc],['Zoning',p.zone+(p.zone_src?' (not on the property record; from '+(p.zone_src==='map'?'the city zoning map':'the nearest property record')+')':'')],['Lot size',sf(p.area)+(p.area_src?' (measured from the outline; city record says '+(p.area_rec?sf(p.area_rec):'nothing')+')':'')],['Frontage',ft(p.fr)],['Depth',ft(p.dp)],['Shape',({E:'Rectangular',A:'Irregular',B:'Grossly irregular',C:'Triangular'})[p.shape]||p.shape],['Topography code',p.topo||'—'],['View code',p.view||'—'],
     ['Bedrooms',p.beds??'—'],['Bathrooms',p.baths??'—'],['Stories',p.stories??'—'],['Year built',p.yb||'—'],['Livable area',p.la?sf(p.la):'—'],
     ['City assessed value (not used in score)',money(p.mv)],['Taxable land',money(p.tland)],['Exempt land',money(p.eland)],['Homestead exemption',money(p.hs)],['Assessment date',p.assessed||'—'],
     ['Last sale price',money(p.sp)],['Last sale date',p.sd||'—'],['Recorded',p.rec||'—'],['Years held',p.hold??'—'],['Book and page',p.book||'—'],['Registry number',p.reg||'—'],['Beginning point',p.bp||'—'],
     ['Census tract',p.tract],['Ward',p.ward],['PIN',p.pin],['Owner on record',p.owner+(p.owner2?' / '+p.owner2:'')],['Owner lots on this list',p.port]];
   const d=$('#drawer');
-  d.innerHTML=`<div class="dhead"><div class="ring t-${r.tier}">${r.score}</div><div><h2>${esc(p.addr)}</h2><div class="sub" style="margin-top:4px">Philadelphia, PA ${p.zip} · ${TIER_NAME[r.tier]}${r.tags.length?' · '+r.tags.join(' · '):''}</div></div><button class="x star-btn${watched(id)?' on':''}" id="dWatch" title="${watched(id)?'Remove from watchlist':'Add to watchlist'}" aria-label="Watchlist">&#9733;</button><button class="x" data-close aria-label="Close">×</button></div>
+  d.innerHTML=`<div class="dhead"><div class="ring t-${r.tier}">${r.score}</div><div><h2>${esc(p.addr)}</h2><div class="sub" style="margin-top:4px">Philadelphia, PA ${p.zip} · ${TIER_NAME[r.tier]}${r.partial?' · '+r.score+' of a possible '+r.maxScore+', zoning '+esc(p.zone||'unknown'):''}${r.tags.length?' · '+r.tags.join(' · '):''}</div></div><button class="x star-btn${watched(id)?' on':''}" id="dWatch" title="${watched(id)?'Remove from watchlist':'Add to watchlist'}" aria-label="Watchlist">&#9733;</button><button class="x" data-close aria-label="Close">×</button></div>
   <div class="tabs" role="tablist"><button role="tab" data-tab="lot" aria-selected="${DTAB==='lot'}">Lot</button><button role="tab" data-tab="buyers" aria-selected="${DTAB==='buyers'}">Buyers</button></div>
   <div class="dbody">${DTAB==='buyers'?buyersHTML(p,r):`
     ${p.lat?`<section><h3>Street view</h3>${S.gkey?`<a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lng}" target="_blank" rel="noopener"><img class="sv" alt="Street view of ${esc(p.addr)}" src="https://maps.googleapis.com/maps/api/streetview?size=640x320&fov=85&location=${gq}&key=${encodeURIComponent(S.gkey)}"></a>`:''}<div class="links"><a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lng}" target="_blank" rel="noopener">Open Street View</a><a href="#" id="dZoom">Zoom map to lot</a></div>${S.gkey?'':'<div class="note" style="margin-top:6px">To show the street photo right here, add a Google Maps key under Assumptions.</div>'}</section>`:''}
@@ -690,18 +757,18 @@ function openParcel(id,keepMap){
       ${[['Bed / bath','— (vacant land)'],['Stories','—'],['Zone',p.zone.replace(/^RM/,'RM-')],['Builders pay',r.resale?'~'+money(r.resale):'—'],['Builders nearby',r.market?r.market.builders+' in 2 yrs':'—'],['Lot size',sf(p.area)],['Frontage',ft(p.fr)],['Depth',ft(p.dp)],['By-right units',r.units]].map(f=>`<div class="fact"><div class="l">${f[0]}</div><div class="v">${esc(f[1])}</div></div>`).join('')}</div>
       ${p.notes.length?`<div class="note" style="margin-top:8px">${esc(p.notes.join('. '))}.</div>`:''}
     </section>
-    <section><h3>Why it scored ${r.score}</h3>${r.why.map(w=>`<div class="bar"><div>${w.k}</div><div class="track"><div class="fill" style="width:${w.pts/w.max*100}%"></div></div><div class="num r" style="text-align:right">${w.pts}/${w.max}</div><div class="why">${esc(w.t)}</div></div>`).join('')}
+    <section><h3>Why it scored ${r.score}${r.partial?' of '+r.maxScore:''}</h3>${r.why.map(w=>`<div class="bar"><div>${w.k}</div><div class="track">${w.max?`<div class="fill" style="width:${w.pts/w.max*100}%"></div>`:''}</div><div class="num r" style="text-align:right">${w.max?w.pts+'/'+w.max:'—'}</div><div class="why">${esc(w.t)}</div></div>`).join('')}
       ${p.pub?'<div class="note">Publicly owned. Score is capped because these go through the Land Bank or an RFP, not a mailed offer.</div>':p.exempt?'<div class="note">Tax-exempt owner (church or nonprofit). Sales need board approval, so 10 points come off.</div>':''}</section>
-    <section><h3>Owner and mailing address</h3><div class="box"><div style="font-weight:600">${esc(p.name)}${p.name2?' and '+esc(p.name2):''}</div><div>${p.mail.map(esc).join('<br>')}<br>${esc(p.mcity)}, ${esc(p.mst)} ${esc(p.mzip)}</div><div class="note" style="margin-top:6px">${p.ent?'Entity':'Individual'} · ${p.oos?'out of state':p.ooc?'outside Philadelphia':'Philadelphia mailing address'}${p.port>1?' · owns '+p.port+' lots on this list':''}.${p.contacts?'':' Phone and email are not in city records.'}</div>
-</div></section>
-    <section><h3>Phones and email</h3>${p.contacts?`<div class="box"><div class="note" style="margin-bottom:6px">Found ${esc(p.contacts.found_name||'')} · name match: <span class="${p.contacts.match==='matched'?'up':'dn'}">${esc(p.contacts.match)}</span> · traced ${esc(p.contacts.traced||'')}</div>
-      ${phonesOf(p).map(h=>`<div class="rowf" style="padding:3px 0"><span class="num" style="font-size:15px;font-weight:600;min-width:140px">${esc(h.number)}</span><span class="muted" style="flex:1">${esc(h.type)}${h.last_seen?' · '+esc(h.last_seen.replace(/^Last reported /,'seen ')):''}</span><a class="btn sm g" href="${tel(h.number)}" style="text-decoration:none">Dial</a><button class="btn sm" data-copy="${esc(h.number)}">Copy</button></div>`).join('')}
-      ${p.contacts.emails.map(m=>`<div class="rowf" style="padding:3px 0"><span class="num" style="font-size:14px;flex:1">${esc(m)}</span><button class="btn sm" data-copy="${esc(m)}">Copy</button></div>`).join('')}</div>`
-      :`<div class="note">${p.pub?'Public owner, not traced.':'Not skip traced yet. Run <span class="num">python -m pipeline.skiptrace</span> and refresh this page.'}</div>`}</section>
+    <section><h3>Owner and mailing address</h3><div class="box"><div style="font-weight:600">${esc(p.name)}${p.name2?' and '+esc(p.name2):''}</div><div>${p.mail.map(esc).join('<br>')}<br>${esc(p.mcity)}, ${esc(p.mst)} ${esc(p.mzip)}</div><div class="note" style="margin-top:6px">${p.ent?'Entity':'Individual'} · ${p.oos?'out of state':p.ooc?'outside Philadelphia':'Philadelphia mailing address'}${p.port>1?' · owns '+p.port+' lots on this list':''}.${p.contacts||p.llc?'':' Phone and email are not in city records.'}</div>
+</div>${llcHTML(p)}</section>
+    <section><h3>Phones and email</h3>${phonesOf(p).length||emailOf(p)?`<div class="box">${p.contacts?`<div class="note" style="margin-bottom:6px">Found ${esc(p.contacts.found_name||'')} · name match: <span class="${p.contacts.match==='matched'?'up':'dn'}">${esc(p.contacts.match)}</span> · traced ${esc(p.contacts.traced||'')}</div>`:''}
+      ${phonesOf(p).map(h=>`<div class="rowf" style="padding:3px 0"><span class="num" style="font-size:15px;font-weight:600;min-width:140px">${esc(h.number)}</span><span class="muted" style="flex:1">${h.who?esc(h.who)+(h.role?', '+esc(h.role):'')+' · ':''}${esc(h.type)}${h.last_seen?' · '+esc(h.last_seen.replace(/^Last reported /,'seen ')):''}</span><a class="btn sm g" href="${tel(h.number)}" style="text-decoration:none">Dial</a><button class="btn sm" data-copy="${esc(h.number)}">Copy</button></div>`).join('')}
+      ${emailsOf(p).map(x=>`<div class="rowf" style="padding:3px 0"><span class="num" style="font-size:14px;flex:1">${esc(x.m)}</span>${x.who?`<span class="muted">${esc(x.who)}</span>`:''}<button class="btn sm" data-copy="${esc(x.m)}">Copy</button></div>`).join('')}</div>`
+      :`<div class="note">${p.pub?'Public owner, not traced.':p.ent?'Company-owned and nobody reachable yet. Run <span class="num">python -m pipeline.llc_people --officers --trace</span> to find its officers.':'Not skip traced yet. Run <span class="num">python -m pipeline.skiptrace</span> and refresh this page.'}</div>`}</section>
     <section><h3>Notes</h3>
       <textarea class="letter" id="dNote" placeholder="What they said, the price they named, what to do next" style="min-height:66px"></textarea>
-      <div class="rowf" style="margin-top:6px"><button class="btn sm" id="dNoteAdd" type="button">Add note</button><span class="note">Saved with the date${SERVER&&SERVER.user?' and your name':''}. Ctrl+Enter also saves.</span></div>
-      ${(st.log||[]).length?logHTML(st.log):'<div class="note" style="margin-top:8px">Nothing logged on this lot yet.</div>'}
+      <div class="rowf" style="margin-top:6px"><button class="btn sm" id="dNoteAdd" type="button">Add note</button><span class="note">Saved with the date${SERVER&&SERVER.user?' and your name':''}. Ctrl+Enter also saves.${sameOwner(p).length>1?' This owner holds '+sameOwner(p).length+' lots and they share one trail.':''}</span></div>
+      ${logSection(p,'Nothing logged for this owner yet.')}
     </section>
     ${recs.length?`<section><h3>City records</h3>${recs.map(([k,v])=>`<div class="box" style="margin-bottom:6px"><div style="font-weight:600;margin-bottom:4px;text-transform:capitalize">${esc(k)}</div><dl class="kv">${Object.entries(v).map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(typeof b==='number'&&/owed|principal/i.test(a)?money(b):b===true?'Yes':b)}</dd>`).join('')}</dl></div>`).join('')}</section>`:''}
     ${p.adj.length?`<section><h3>Next-door lots on this list</h3><div class="links">${p.adj.map(a=>`<a href="#" data-go="${a.id}">${esc(a.addr)}${a.same?' (same owner)':''}</a>`).join('')}</div></section>`:''}
@@ -742,6 +809,7 @@ function openSettings(){
       <p class="note"><b>Bids.</b> Jake's rule sets the most we pay: units × price per unit. If builders nearby pay less than that leaves room for, the ceiling drops so the minimum profit survives. Target is 90% of the ceiling and the opening offer is the opening percent of it.</p>
       <p class="note"><b>Resale price.</b> Taken from what builders actually paid for land within 0.75 mi in the last 4 years, newer and closer sales counting more, read from the cautious end and adjusted for lot size. The city's assessed value is not used anywhere.</p>
       <p class="note"><b>Score, out of 100.</b> Right size 25 (4 units scores full; wide, rectangular lots score higher). Room to sell 30 (resale minus our target bid, discounted when the bid is too far under the going price for an owner to accept). Sells fast 25 (builders who bought within about four blocks in 2 years, and purchases this year). Buys fast 20 (years held, tax lien, individual or absentee owner, phone or email on file; minus 8 if they recently paid more than our ceiling). Up to 3 bonus for a next-door lot. Prime is ${TIERS.A} and up, Strong ${TIERS.B}, Maybe ${TIERS.C}.</p>
+      <p class="note"><b>Needs zoning check (Z).</b> Right size and room to sell both come down to how many units the lot holds, and that comes from the zoning code. For CMX, RMX, RM-4 and lots with no zoning on the city record, there is no unit rule yet, so those two parts cannot be judged and no bid is produced. Sells fast and buys fast do not depend on zoning at all, so these lots are still scored on those and ranked against each other, out of 45 rather than 100. They are worth calling: the owner's price tells you more than the zoning does. Not zoned for housing (X) covers industrial, park, institutional and auto-commercial land, which is vacant in the city's records but not a development site.</p>
     </section>
     <section><h3>Your details for letters</h3><div class="grid2">
       <label class="field">Name or company<input id="sSender" value="${esc(S.sender)}"></label>
@@ -797,7 +865,7 @@ function wirePanel(){
     r.onpointerdown=e=>paneResize(e,k);
     r.ondblclick=()=>{delete PL.h[k];applyPanel();savePanel()};}
   $('#wsz').onpointerdown=e=>{const x0=e.clientX,w0=PL.w;drag(e,ev=>{PL.w=Math.max(300,Math.min(760,Math.round(w0+ev.clientX-x0)));applyPanel()})};
-  $('#fClear').onclick=()=>{F.q='';F.zip='All';F.tier='All';F.priv=true;F.four=false;F.tel=false;F.inview=false;F.watch=false;
+  $('#fClear').onclick=()=>{F.q='';F.zip='All';F.tier='All';F.zone='All';F.priv=true;F.four=false;F.tel=false;F.inview=false;F.watch=false;
     $('#q').value='';$('#fPrivate').checked=true;$('#fFour').checked=false;$('#fTel').checked=false;$('#fView').checked=false;$('#fWatch').checked=false;SEL=0;render()};
   applyPanel();
 }
@@ -811,7 +879,7 @@ function resetPanel(){Object.assign(PL,JSON.parse(JSON.stringify(PDEF)));PL.prev
 
 // ---------- map
 let OUT={},SELID=null,SHAPES=new Map(),GP=null,GD=null,BASE='hybrid',TILES={};
-const TCOL={A:'#27c07d',B:'#4aa8ff',C:'#f0a020',D:'#8c98a3',P:'#5f6e7a'};
+const TCOL={A:'#27c07d',B:'#4aa8ff',C:'#f0a020',D:'#8c98a3',P:'#5f6e7a',Z:'#6f86a8',X:'#6b5c7a'};
 function initMap(){
   if(!window.L){$('#map').innerHTML='<div class="empty" style="padding-left:460px">The map library could not load. Check your internet connection and reload.</div>';return}
   MAP=L.map('map',{zoomControl:false,preferCanvas:true,renderer:L.canvas({tolerance:TOUCH?12:2}),maxZoom:21,zoomSnap:.5}).setView([39.957,-75.19],14);
@@ -828,11 +896,22 @@ function setBase(b){BASE=b;if(!MAP)return;Object.values(TILES).forEach(l=>MAP.re
   seg($('#segBase'),['Hybrid','Satellite','Streets'],b[0].toUpperCase()+b.slice(1),v=>setBase(v.toLowerCase()));}
 function layerSwap(){if(!MAP)return;const close=MAP.getZoom()>=17;
   if(close){MAP.removeLayer(GD);GP.addTo(MAP)}else{MAP.removeLayer(GP);GD.addTo(MAP)}}
-function shapeStyle(p,r,sel){const c=TCOL[r.tier]||TCOL.D;return {color:sel?'#ffffff':r.lien?'#f0524f':c,weight:sel?3.5:r.lien?2.5:1.5,fillColor:c,fillOpacity:sel?.55:.38,opacity:1}}
+function shapeStyle(p,r,sel){const c=TCOL[r.tier]||TCOL.D;
+  return {color:sel?'#ffffff':r.lien?'#f0524f':c,weight:sel?3.5:r.lien?2.5:1.5,fillColor:c,
+    fillOpacity:sel?.55:(r.partial?.18:.38),opacity:1,
+    dashArray:(!sel&&r.partial)?'4 3':null}}   // unknown zoning reads as dashed and faint, never as a tier colour
 function drawMap(fit){if(!MAP)return;GP.clearLayers();GD.clearLayers();SHAPES.clear();const pts=[];
-  NOVIEW=true;const set=filtered();NOVIEW=false;
+  NOVIEW=true;const set=filtered();let ghosts=[];
+  if(F.priv){F.priv=false;const all=filtered();F.priv=true;const on=new Set(set.map(p=>p.id));ghosts=all.filter(p=>!on.has(p.id));}
+  NOVIEW=false;
+  for(const p of ghosts){if(!p.lat&&!OUT[p.id])continue;const r=R.get(p.id);
+    const gs={color:'#8c98a3',weight:1,fillColor:'#8c98a3',fillOpacity:.12,opacity:.7,dashArray:'2 3'};
+    const tip=`<b>${esc(p.addr)}</b> · public owner<br>${esc(p.name)} · not in the list while "Private owners only" is on`;
+    const ly=OUT[p.id]?L.polygon(OUT[p.id],gs):L.circleMarker([p.lat,p.lng],Object.assign({radius:5},gs));
+    (TOUCH?ly:ly.bindTooltip(tip,{sticky:true,className:'tip',direction:'top',offset:[0,-6]})).on('click',()=>openParcel(p.id));
+    GP.addLayer(ly);}
   for(const p of set){if(!p.lat&&!OUT[p.id])continue;const r=R.get(p.id),st=shapeStyle(p,r,false),e=edge(p,r);
-    const tip=`<b>${esc(p.addr)}</b> · ${r.score} ${TIER_NAME[r.tier]}<br>${r.units} units · target ${r.units?money(r.target):'—'} ${r.resale?' · sells ~$'+Math.round(r.resale/1000)+'k':''}${e==null?'':' · '+kdol(e)}<br>${esc(p.name)}${r.lien?' · tax lien':''}`;
+    const tip=`<b>${esc(p.addr)}</b> · ${r.score} ${TIER_NAME[r.tier]}<br>${r.partial?esc(p.zone||'zoning unknown')+' · units unknown':r.units+' units · target '+money(r.target)} ${r.resale?' · sells ~$'+Math.round(r.resale/1000)+'k':''}${e==null?'':' · '+kdol(e)}<br>${esc(p.name)}${r.lien?' · tax lien':''}`;
     const mk=ly=>(TOUCH?ly:ly.bindTooltip(tip,{sticky:true,className:'tip',direction:'top',offset:[0,-6]})).on('click',()=>openParcel(p.id));
     const o={};
     if(p.lat){o.dot=mk(L.circleMarker([p.lat,p.lng],Object.assign({radius:(r.tier==='A'?6:4.5)+(TOUCH?1.5:0)},st,{fillOpacity:.85,weight:r.lien?2:1})));GD.addLayer(o.dot);pts.push([p.lat,p.lng])}
@@ -900,7 +979,7 @@ function wireBuyers(d,p,r){
     el.querySelector('[data-bcall]').onclick=()=>openBuyerDesk(p,r,m)});}
 function openBuyerDesk(p,r,m){const d=$('#desk'),b=m.builder,ph=bphones(b),em=bemails(b);
   const who=(b.people||[])[0],first=who?who.name.split(' ')[0].toLowerCase().replace(/^./,c=>c.toUpperCase()):'there';
-  const nb=m.nearby[0],log=((ST[p.id]||{}).log||[]).filter(l=>l.type==='buyer');
+  const nb=m.nearby[0],log=ownerLog(p);
   const q=encodeURIComponent(b.name+' Philadelphia developer phone');
   d.innerHTML=`<div class="deskbar"><button class="btn" data-back>← Back to lot</button><h2>Call desk · buyer</h2><span class="sub">Selling ${esc(p.addr)} · match ${m.match}</span><button class="btn" id="kClose" style="margin-left:auto">Close</button></div>
   <div class="deskgrid" style="grid-template-columns:1fr"><div class="dmain" style="margin:0 auto;width:100%">
@@ -915,7 +994,7 @@ function openBuyerDesk(p,r,m){const d=$('#desk'),b=m.builder,ph=bphones(b),em=be
     <div><h3>Log the outcome</h3><div class="outs"><button class="btn" data-bout="No answer">No answer</button><button class="btn" data-bout="Left voicemail">Left voicemail</button><button class="btn g" data-bout="Interested">Interested</button><button class="btn g" data-bout="Wants details sent">Wants details sent</button><button class="btn r" data-bout="Passed">Passed</button></div>
       <textarea class="letter" id="kNote" placeholder="Notes: price they named, who you spoke to, what they want next" style="margin-top:8px;width:100%;min-height:62px"></textarea>
       <div class="rowf" style="margin-top:6px"><button class="btn sm" data-bnote type="button">Save note, stay here</button><span class="note">An outcome button saves the note with it.</span></div></div>
-    ${log.length?`<div><h3>Buyer activity on this lot</h3>${logHTML(log)}</div>`:''}
+    ${log.length?`<div><h3>Activity</h3>${logHTML(log)}</div>`:''}
   </div></div>`;
   d.querySelector('#kClose').onclick=()=>d.classList.remove('on');
   d.querySelectorAll('[data-back]').forEach(x=>x.onclick=()=>d.classList.remove('on'));
@@ -930,9 +1009,9 @@ function openBuyerDesk(p,r,m){const d=$('#desk'),b=m.builder,ph=bphones(b),em=be
 let DQ=[],DI=0,DUNV=false;
 function buildDesk(){const seen=new Set();DQ=[];
   for(const p of filtered().slice().sort((a,b)=>R.get(b.id).score-R.get(a.id).score)){
-    if(p.pub||!p.contacts||!phonesOf(p).length)continue;if(!DUNV&&p.contacts.match!=='matched')continue;
+    const rc=reach(p);if(p.pub||!rc||!phonesOf(p).length)continue;if(!DUNV&&!rc.matched)continue;
     if(CLOSED.includes((ST[p.id]||{}).status)||(ST[p.id]||{}).status==='interested')continue;
-    const k=p.owner+'|'+p.mzip;if(seen.has(k))continue;seen.add(k);if(R.get(p.id).units)DQ.push(p);}
+    const k=p.owner+'|'+p.mzip;if(seen.has(k))continue;seen.add(k);const rr=R.get(p.id);if(rr.units||rr.unzoned)DQ.push(p);}
   DI=Math.min(DI,Math.max(0,DQ.length-1));}
 function points(p,r){const a=[];const tx=(p.records||{}).tax,vi=(p.records||{}).violations;
   if(p.hold!=null)a.push('Owned about '+Math.round(p.hold)+' years'+(p.sp?', paid '+money(p.sp):''));
@@ -940,14 +1019,14 @@ function points(p,r){const a=[];const tx=(p.records||{}).tax,vi=(p.records||{}).
   if(vi&&vi['Open violations'])a.push(vi['Open violations']+' open code violations on the lot');
   if(p.oos||p.ooc)a.push('Lives in '+p.mcity+', '+p.mst+': not local to the lot');
   const others=sameOwner(p).length-1;if(others>0)a.push('Owns '+others+' other lot'+(others>1?'s':'')+' on the list. Ask about all of them.');
-  a.push('Lot is '+sf(p.area)+', '+ft(p.fr)+' frontage, '+r.units+' units by right.');return a;}
+  a.push('Lot is '+sf(p.area)+', '+ft(p.fr)+' frontage'+(r.units?', '+r.units+' units by right.':'. Zoning is '+(p.zone||'not on the city record')+', so unit count still needs checking: ask what they want for it.'));return a;}
 function deskQueue(){return `<div class="dq">${DQ.map((q,i)=>`<button data-i="${i}" class="${i===DI?'cur':''}"><span class="pill t-${R.get(q.id).tier}">${R.get(q.id).score}</span><span class="q1">${esc(q.addr)}<br><span class="muted">${esc(q.name)}</span></span></button>`).join('')}</div>`}
 function deskMain(){const p=DQ[DI];if(!p)return '<div class="dmain"></div>';
-  const r=R.get(p.id),ph=phonesOf(p),first=p.ent?p.contacts.found_name.split(' ')[0]:p.name.split(' ')[0];
+  const r=R.get(p.id),ph=phonesOf(p),rc=reach(p)||{name:p.name,label:'',matched:true},first=rc.name.split(' ')[0];
   return `<div class="dmain">
-    <div><div class="sub">${DI+1} of ${DQ.length} · ${esc(STATUS[(ST[p.id]||{}).status||''])}</div><h2>${esc(p.contacts.match==='matched'?p.name:p.contacts.found_name)}</h2>
-      <div class="note">${p.contacts.match==='matched'?'':`<span class="dn">Unverified: the skip trace found ${esc(p.contacts.found_name)}, owner on record is ${esc(p.name)}. </span>`}Lot: <b>${esc(p.addr)}</b>, ${p.zip} · <a href="#" id="kOpen" style="color:var(--mid)">open full record</a></div></div>
-    <div>${ph.map((h,i)=>`<div class="phone ${i?'old':''}"><a class="dial" href="${tel(h.number)}">${esc(h.number)}</a><span class="muted" style="flex:1">${esc(h.type)}${h.last_seen?' · '+esc(h.last_seen.replace(/^Last reported /,'seen ')):''}${i?'':' · most recent'}</span><button class="btn sm" data-copy="${esc(h.number)}">Copy</button><button class="btn sm r" data-bad="${esc(h.number)}">Bad number</button></div>`).join('')}</div>
+    <div><div class="sub">${DI+1} of ${DQ.length} · ${esc(STATUS[(ST[p.id]||{}).status||''])}</div><h2>${esc(rc.name)}</h2>
+      <div class="note">${!rc.label?'':`<span class="${rc.matched?'muted':'dn'}">${rc.matched?'':'Unverified: '}${esc(rc.label)}. </span>`}Lot: <b>${esc(p.addr)}</b>, ${p.zip} · <a href="#" id="kOpen" style="color:var(--mid)">open full record</a></div></div>
+    <div>${ph.map((h,i)=>`<div class="phone ${i?'old':''}"><a class="dial" href="${tel(h.number)}">${esc(h.number)}</a><span class="muted" style="flex:1">${h.who&&h.who!==rc.name?esc(h.who)+' · ':''}${esc(h.type)}${h.last_seen?' · '+esc(h.last_seen.replace(/^Last reported /,'seen ')):''}${i?'':' · most recent'}</span><button class="btn sm" data-copy="${esc(h.number)}">Copy</button><button class="btn sm r" data-bad="${esc(h.number)}">Bad number</button></div>`).join('')}</div>
     <div class="ladder"><div class="step"><div class="l">Open at</div><div class="v">${money(r.open)}</div><div class="d">first number you say</div></div><div class="step main"><div class="l">Target</div><div class="v">${money(r.target)}</div><div class="d">where you want to land</div></div><div class="step"><div class="l">Ceiling</div><div class="v">${money(r.walk)}</div><div class="d">never above · ${r.units} × ${money(r.ppu)}${r.lien?' lien rate':''}</div></div></div>
     <div class="script">Hi, is this ${esc(first)}? My name is ${esc(S.sender||'[your name]')}. I'm calling about the vacant lot at ${esc(p.addr)}. I buy land in that neighborhood and I'd like to make you a cash offer. Is the lot something you'd consider selling?<br><br>I can pay ${money(r.open)} cash, as-is. No agents, I cover the closing costs, and we settle through a title company in about three weeks.${r.lien?' Any back taxes get paid off out of the sale at closing.':''}</div>
     <ul class="pts">${points(p,r).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
@@ -956,7 +1035,7 @@ function deskMain(){const p=DQ[DI];if(!p)return '<div class="dmain"></div>';
       <button class="btn r" data-out="dead">Not interested</button><button class="btn r" data-out="wrong">Wrong person</button><button class="btn r" data-out="dnc">Do not contact</button><button class="btn" data-out="skip">Skip</button></div>
       <textarea class="letter" id="kNote" placeholder="Notes: counter-offer, best time to call back, who you spoke to" style="margin-top:8px;width:100%;min-height:62px"></textarea>
       <div class="rowf" style="margin-top:6px"><button class="btn sm" data-note type="button">Save note, stay here</button><span class="note">An outcome button saves the note with it and moves on.</span></div></div>
-    ${((ST[p.id]||{}).log||[]).length?`<div><h3>Activity</h3>${logHTML(ST[p.id].log)}</div>`:''}
+    ${ownerLog(p).length?`<div><h3>Activity</h3>${logHTML(ownerLog(p))}</div>`:''}
   </div>`;}
 function curIntoView(){const b=$('#desk .dq button.cur');if(b)b.scrollIntoView({block:'nearest'});}
 // Only the right-hand pane is rebuilt when you pick another owner, so the queue keeps its place.
@@ -992,15 +1071,15 @@ function wireMain(){const d=$('#desk');
 $('#btnCall').onclick=()=>{DI=0;hide();$('#desk').classList.add('on');renderDesk()};
 
 // ---------- email queue
-function emailFor(p,r){const first=p.ent?(p.contacts.found_name||'').split(' ')[0]:p.name.split(' ')[0];const n=sameOwner(p).length-1;
+function emailFor(p,r){const first=(reach(p)||{name:p.name}).name.split(' ')[0];const n=sameOwner(p).length-1;
   return {subject:'Cash offer for your lot at '+p.addr,
   body:`Hi ${first||'there'},\n\nMy name is ${S.sender||'[your name]'}. I buy land in Philadelphia and I'd like to buy your vacant lot at ${p.addr}.\n\nI can pay ${money(r.open)} cash, as-is. No agents or commissions, I cover the closing costs, and we can settle in about three weeks through a licensed title company.${r.lien?' Any back taxes owed to the City are paid off at closing out of the sale, so you walk away clear.':''}${n>0?'\n\nI see you own '+(n>1?n+' other lots':'another lot')+' nearby. I would be glad to make an offer on '+(n>1?'those':'that one')+' too.':''}\n\nIf that number is not right for you, tell me what is. Just reply to this email${S.phone?' or call or text me at '+S.phone:''}.\n\nThank you,\n${S.sender||'[your name]'}`};}
 let EUNV=false;
 function emailQueue(){const seen=new Set(),out=[];const sentTo=SERVER?SERVER.email.sent_to:[];
   for(const p of filtered().slice().sort((a,b)=>R.get(b.id).score-R.get(a.id).score)){const m=emailOf(p),r=R.get(p.id);
-    if(p.pub||!m||!r.units)continue;if(!EUNV&&p.contacts.match!=='matched')continue;
+    const rc=reach(p);if(p.pub||!m||!r.units||!rc)continue;if(!EUNV&&!rc.matched)continue;
     if(CLOSED.includes((ST[p.id]||{}).status))continue;if(sentTo.includes(m.toLowerCase())||seen.has(m.toLowerCase()))continue;
-    const ok=p.owner+'|'+p.mzip;if(((ST[p.id]||{}).log||[]).some(l=>l.type==='email')||seen.has(ok))continue;seen.add(m.toLowerCase());seen.add(ok);out.push({p,r,to:m});}
+    const ok=p.owner+'|'+p.mzip;if(ownerLog(p).some(l=>l.type==='email')||seen.has(ok))continue;seen.add(m.toLowerCase());seen.add(ok);out.push({p,r,to:m});}
   return out;}
 function openEmail(){const d=$('#emailq'),q=emailQueue(),E=SERVER&&SERVER.email;
   const left=E?Math.max(0,E.cap-E.sent_today):0;
@@ -1012,7 +1091,7 @@ function openEmail(){const d=$('#emailq'),q=emailQueue(),E=SERVER&&SERVER.email;
     ${!S.sender?'<div class="box note"><b class="dn">Your name is blank.</b> Set it under Assumptions so the emails are signed.</div>':''}
     <div class="rowf"><label class="chk"><input type="checkbox" id="eUnv" ${EUNV?'checked':''}> Include unverified names</label><button class="btn sm" id="eAll">Select all</button><button class="btn sm" id="eNone">Select none</button>
       <span style="flex:1"></span><button class="btn" id="eTest" ${E&&E.ready?'':'disabled'}>Send a test to myself</button><button class="btn primary" id="eSend" ${E&&E.ready&&S.sender?'':'disabled'}>Send selected</button></div>
-    <section><h3>Recipients</h3>${q.length?q.map((x,i)=>`<label class="eq"><input type="checkbox" class="eSel" data-i="${i}" ${i<left?'checked':''}><span><b>${esc(x.p.addr)}</b> <span class="muted">${esc(x.p.contacts.match==='matched'?x.p.name:x.p.contacts.found_name+' (unverified)')}</span></span><span class="num">${esc(x.to)}</span><span class="num r" style="text-align:right">${money(x.r.open)}</span></label>`).join(''):'<div class="note">Nobody to email. Owners already emailed, marked not interested, or without a matched email are left out.</div>'}</section>
+    <section><h3>Recipients</h3>${q.length?q.map((x,i)=>`<label class="eq"><input type="checkbox" class="eSel" data-i="${i}" ${i<left?'checked':''}><span><b>${esc(x.p.addr)}</b> <span class="muted">${esc((()=>{const c=reach(x.p)||{name:x.p.name,matched:true};return c.matched?c.name:c.name+' (unverified)'})())}</span></span><span class="num">${esc(x.to)}</span><span class="num r" style="text-align:right">${money(x.r.open)}</span></label>`).join(''):'<div class="note">Nobody to email. Owners already emailed, marked not interested, or without a matched email are left out.</div>'}</section>
     ${q.length?`<section><h3>Preview: ${esc(q[0].p.addr)}</h3><pre class="prev">Subject: ${esc(emailFor(q[0].p,q[0].r).subject)}\n\n${esc(emailFor(q[0].p,q[0].r).body)}</pre></section>`:''}
     <section><h3>Send log</h3><div class="logl" id="eLog">Nothing sent in this session.</div></section>
   </div>`;
@@ -1042,7 +1121,7 @@ function csv(){
   const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
   const lines=[cols.join(',')];
   for(const p of filtered()){const r=R.get(p.id);if(!r.units)continue;
-    lines.push([p.id,p.addr,p.zip,p.zone,p.area,p.fr,r.units,r.score,r.tier,r.lien?'Y':'',p.mv,r.open,r.target,r.walk,r.resale,r.spread,p.owner,p.name+(p.name2?' and '+p.name2:''),p.mail[0]||'',p.mail.slice(1).join(', '),p.mcity,p.mst,p.mzip,...(c=>[c.phones[0]?.number,c.phones[0]?.type,c.phones[1]?.number,c.phones[2]?.number,c.emails[0],c.emails[1],c.match])(p.contacts||{phones:[],emails:[]}),watched(p.id)?'Y':'',STATUS[(ST[p.id]||{}).status||''],(((ST[p.id]||{}).log)||[]).map(l=>l.t+' '+(l.detail||l.type)).join(' | '),letter(p,r)].map(q).join(','));}
+    lines.push([p.id,p.addr,p.zip,p.zone,p.area,p.fr,r.units,r.score,r.tier,r.lien?'Y':'',p.mv,r.open,r.target,r.walk,r.resale,r.spread,p.owner,p.name+(p.name2?' and '+p.name2:''),p.mail[0]||'',p.mail.slice(1).join(', '),p.mcity,p.mst,p.mzip,...(c=>[c.phones[0]?.number,c.phones[0]?.type,c.phones[1]?.number,c.phones[2]?.number,c.emails[0],c.emails[1],c.match])(p.contacts||{phones:[],emails:[]}),watched(p.id)?'Y':'',STATUS[(ST[p.id]||{}).status||''],ownerLog(p).map(l=>l.t+' '+(LOGK[l.type]?LOGK[l.type]+': ':'')+(l.detail||l.type)+(l.lot?' ('+l.lot+')':'')).join(' | '),letter(p,r)].map(q).join(','));}
   return {text:lines.join('\r\n'),n:lines.length-1};
 }
 

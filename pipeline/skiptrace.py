@@ -9,12 +9,18 @@
   python -m pipeline.skiptrace --from-csv outreach.csv   trace exactly the lots in a CSV exported from the app
   python -m pipeline.skiptrace --all                     every private owner in the three zips, LLCs included
   python -m pipeline.skiptrace --refresh                 ignore the cache and trace again
+  python -m pipeline.skiptrace --renamed                 retrace only owners whose name the parser now reads differently
+
+Names are re-derived from the raw OPA owner field on every run, so a fix to clean.person() takes
+effect here without rebuilding parcels.json. For company-owned lots use pipeline.llc_people instead:
+tracing a company's mailing address returns whoever happens to be there, not the people behind it.
 
 Results are cached per owner in data/contacts.json, so reruns only pay for new owners.
 Only phones, emails and match quality are kept. Relatives, age and address history are discarded.
 """
 import argparse, csv, json, os, pathlib, re, time
 import requests
+from pipeline.clean import person, ENTITY
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PARCELS = ROOT / "web" / "data" / "parcels.json"
@@ -32,19 +38,38 @@ def token():
     if not t: raise SystemExit("APIFY_TOKEN is not set. See the top of pipeline/skiptrace.py.")
     return t
 
-def units(a):
+# Mirrors zoneRule() and unitsFor() in web/score.js. Keep the two in step: the RM-1 density
+# formula does not apply to a single-family or a mixed-use code, and selecting on it would spend
+# money tracing lots the scorer will not bid on.
+RM1_LIKE = {"RM1", "RM2"}
+NON_RESIDENTIAL = re.compile(r"^(I[123]|IP|SP[A-Z]*|CA[12])$")
+
+def zone_key(z): return re.sub(r"[^A-Z0-9.]", "", str(z or "").upper())
+
+def units(a, zone=None):
     if not a or a < 360: return 0
+    z = zone_key(zone)
+    if zone is not None:
+        if z in RM1_LIKE: pass
+        elif re.match(r"^(RSA|RSD)\d+$", z): return 1
+        elif re.match(r"^RTA\d+$", z): return 2 if a >= 720 else 1
+        else: return 0           # no unit rule for this code, so the scorer makes no bid either
     return int(min(a, 1440) // 360 + max(a - 1440, 0) // 480)
 
 def owner_key(p):
     return f"{p['owner']}|{p['mzip']}"
 
+def traced_name(p):
+    """The name to search on, re-derived from the raw owner field so parser fixes apply to old data too."""
+    return p["name"] if p.get("ent") else (person(p["owner"]) or p["name"])
+
 def query_for(p):
     """Actor input for one owner: mailing address plus the name to match, or name plus city when there is no street."""
     street = next((l for l in reversed(p["mail"]) if l and not l.lower().startswith("c/o") and l[0].isdigit()), None)
     place = f"{p['mcity']}, {p['mst']} {p['mzip']}".strip()
-    if street: return "street_citystatezip", f"{street}; {place} | {p['name']}"
-    return "name", f"{p['name']}; {place}"
+    nm = traced_name(p)
+    if street: return "street_citystatezip", f"{street}; {place} | {nm}"
+    return "name", f"{nm}; {place}"
 
 def select(parcels, a):
     if a.from_csv:
@@ -52,8 +77,10 @@ def select(parcels, a):
             ids = {r["opa"].zfill(9) for r in csv.DictReader(f)}
         pool = [p for p in parcels if p["id"] in ids and not p["pub"]]
     else:
-        pool = [p for p in parcels if not p["pub"] and a.min_units <= units(p["area"]) <= a.max_units]
+        pool = [p for p in parcels if not p["pub"] and a.min_units <= units(p["area"], p.get("zone")) <= a.max_units]
     if not a.include_entities: pool = [p for p in pool if not p["ent"]]
+    if not a.include_nonres:
+        pool = [p for p in pool if not NON_RESIDENTIAL.match(zone_key(p.get("zone")))]
     return pool
 
 def run_actor(tok, payload, log=print):
@@ -81,7 +108,7 @@ def name_check(owner, found):
     return "matched" if a & b else "mismatch"
 
 def name_query(p):
-    return "name", f"{p['name']}; {p['mcity']}, {p['mst']} {p['mzip']}".strip()
+    return "name", f"{traced_name(p)}; {p['mcity']}, {p['mst']} {p['mzip']}".strip()
 
 def trace_batch(tok, queries, owners, cache, debug):
     """queries: {owner_key: (field, text)}. Runs one actor call and files results into cache. Returns keys that hit."""
@@ -102,6 +129,7 @@ def trace_batch(tok, queries, owners, cache, debug):
         c = slim(it)
         if not (c["phones"] or c["emails"]): continue
         c["actor_match"] = c["match"]; c["match"] = name_check(owners[k], c["found_name"]); c["via"] = queries[k][0]
+        c["asked_for"] = queries[k][1].split("|")[-1].split(";")[0].strip()
         cache[k] = c; hit.add(k)
     return hit
 
@@ -129,16 +157,28 @@ def main():
     ap.add_argument("--include-entities", action="store_true", help="also look up LLC mailing addresses (weak: returns whoever lives or works there)")
     ap.add_argument("--dry-run", action="store_true"); ap.add_argument("--refresh", action="store_true")
     ap.add_argument("--all", action="store_true", help="every private owner in the target zips, any lot size, LLCs included")
+    ap.add_argument("--include-nonres", action="store_true", help="also trace industrial, park, institutional and auto-commercial zoning (not housing sites)")
+    ap.add_argument("--renamed", action="store_true", help="only owners whose name the parser now reads differently from the cached trace")
     a = ap.parse_args()
     if a.all: a.min_units, a.max_units, a.include_entities = 0, 10**6, True
     parcels = json.loads(PARCELS.read_text())
     cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
     todo, owners, people = {}, {}, {}
+    orgs = set()
     for p in select(parcels, a):
         k = owner_key(p)
+        if not p.get("ent") and ENTITY.search(p["owner"]):
+            orgs.add(p["owner"]); continue   # an organization the old regex missed: pipeline.llc_people handles these
         done = k in cache and (cache[k].get("phones") or cache[k].get("emails"))   # empty results are retried
-        if k in todo or (done and not a.refresh): continue
+        if a.renamed:
+            # p["name"] is what the parser produced when parcels.json was built. If it reads
+            # differently now, the old query asked for the wrong person, result or not.
+            if p.get("ent") or traced_name(p) == p["name"]: continue
+        elif k in todo or (done and not a.refresh): continue
+        if k in todo: continue
         todo[k] = query_for(p); owners[k] = p["owner"]; people[k] = p
+        if a.renamed: cache.pop(k, None)
+    if orgs: print(f"{len(orgs)} owners skipped as organizations, not people: run python -m pipeline.llc_people for those.")
     keys = list(todo)[: a.limit] if a.limit else list(todo)
     print(f"{len(keys)} owners to trace ({len(cache)} already cached). Estimated cost about ${len(keys) * COST_PER_RESULT:.2f}.")
     if a.dry_run:

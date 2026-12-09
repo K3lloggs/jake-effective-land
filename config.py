@@ -1,6 +1,17 @@
 """Everything Jake might want changed lives here."""
-ZIPS = ["19104", "19146", "19125"]
-ZONING = ["RM1", "RM2"]                 # OPA writes RM-1 as RM1
+ZIPS = ["19102", "19103", "19104", "19106", "19107", "19118",
+        "19123", "19125", "19127", "19130", "19146", "19147"]
+
+# Zoning codes the scorer has a real unit rule for. OPA writes RM-1 as RM1, so no dashes here.
+# These must stay in step with ZONE_RULES in web/score.js: a code listed here but missing there
+# loads fine and then shows no unit count and no bid, which is safe but wastes a row.
+#   Set ZONING = None to pull every vacant lot whatever its zoning. Useful for seeing the whole
+#   inventory, but anything without a unit rule gets no bid ladder and is capped at a score of 15.
+#   Run `python -m pipeline.scope --zones` first to see which unmodeled codes actually have volume.
+ZONING = ["RM1"]      # Jake buys RM-1. Add "RM2" here to include it; None pulls every zoning code.
+# The zoning codes that have a unit rule, kept here for reference. Put this list back in place of
+# None to narrow the pull again:
+#   ["RM1", "RM2", "RSA1", "RSA2", "RSA3", "RSA4", "RSA5", "RSD1", "RSD2", "RSD3", "RTA1"]
 LAND_CATEGORY_CODES = ["6", "12", "13"]  # vacant land, vacant land residential / non-residential
 CARTO = "https://phl.carto.com/api/v2/sql"
 ARCGIS = "https://services.arcgis.com/fLeGjb7u4uXqeF9q/arcgis/rest/services"

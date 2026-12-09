@@ -23,6 +23,38 @@ def to_latlng(geojson):
     if g["type"] == "MultiPolygon": return [[ring(r) for r in poly] for poly in g["coordinates"]]
     return None
 
+def area_sqft(shape):
+    """Area of an outline in square feet. Shapes are [lat, lng] rings as written to outlines.json:
+    a Polygon is a list of rings, a MultiPolygon a list of those. Holes are subtracted."""
+    import math
+    if not shape: return 0
+    polys = shape if isinstance(shape[0][0][0], (list, tuple)) else [shape]
+    total = 0.0
+    for rings in polys:
+        for i, ring in enumerate(rings):
+            lat0 = math.radians(ring[0][0]); kx = 111320 * math.cos(lat0); ky = 111132
+            a = 0.0
+            for (la1, ln1), (la2, ln2) in zip(ring, ring[1:] + ring[:1]):
+                a += (ln1 * kx) * (la2 * ky) - (ln2 * kx) * (la1 * ky)
+            total += abs(a) / 2 * (1 if i == 0 else -1)
+    return round(total * 10.7639)
+
+def fill_areas(recs, out, log=print):
+    """Units come from square footage, so a lot with no usable size on the city record gets it measured
+    from its outline. Only fills gaps: a recorded size of 360 sq ft or more is never overwritten."""
+    n = 0
+    shared = {}
+    for r in recs:
+        if r["id"] in out: shared[json.dumps(out[r["id"]])] = shared.get(json.dumps(out[r["id"]]), 0) + 1
+    for r in recs:
+        shape = out.get(r["id"])
+        if not shape or shared[json.dumps(shape)] > 1: continue   # one outline for several records is a parent parcel, not this lot
+        m = area_sqft(shape)
+        if m >= 360 and (not r.get("area") or r["area"] < 360) :
+            r["area_rec"] = r.get("area"); r["area"] = m; r["area_src"] = "outline"; n += 1
+    log(f"  lot size    {n} lots sized from their outline (city record blank or under 360 sq ft)")
+    return n
+
 def _norm(v):
     try: return str(int(float(v))).zfill(9)
     except (TypeError, ValueError): return str(v or "").strip().zfill(9)
