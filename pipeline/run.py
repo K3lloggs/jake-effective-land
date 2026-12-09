@@ -70,6 +70,11 @@ def main():
                 OUT.write_text(json.dumps(recs, separators=(",", ":")))
                 (SNAP / f"{stamp}.json").write_text(json.dumps(recs, separators=(",", ":")))
         except Exception as e: print(f"  outlines    SKIPPED: {str(e)[:160]}")
+    if not a.from_csv:
+        try:
+            from pipeline.comps import build as comps
+            comps()
+        except Exception as e: print(f"  land sales  SKIPPED: {str(e)[:160]}")
     ch = diff(old, recs)
     (SNAP / f"{stamp}.changes.json").write_text(json.dumps(ch, indent=1))
     print(f"Wrote {OUT.relative_to(ROOT)}. Since last run: {len(ch['added'])} added, {len(ch['removed'])} removed, "

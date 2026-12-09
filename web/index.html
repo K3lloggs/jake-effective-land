@@ -545,7 +545,26 @@ const kdol=n=>(n<0?'-':'+')+'$'+Math.round(Math.abs(n)/1000)+'k';
 const COLS=[['score','Score',''],['target','Target',''],['edge','Profit',''],['units','Units',''],['area','Lot',''],['mv','Resale',''],['addr','Address','']];
 let R=new Map();
 let ALLP=null,MK=new Map();   // builder land purchases, and the market around each lot
-function rescore(){R=new Map();for(const p of P){if(ALLP&&!MK.has(p.id))MK.set(p.id,marketFor(p,ALLP));R.set(p.id,scoreParcel(p,ST[p.id],S,ALLP?MK.get(p.id):null));}}
+// Where builders rarely buy there are too few builder purchases to price a lot, so fall back to recorded
+// sales of vacant land nearby, per square foot. Uses web/data/comps.json when the pipeline has written it,
+// otherwise the sale on record for the lots already on this list.
+let COMPS=null;
+function compList(){if(COMPS)return COMPS;const g={};
+  for(const p of P){if(!p.sp||p.sp<15000||!p.sd||p.sd<'2021'||!p.area||p.area<360||p.lat==null)continue;
+    const k=p.sd+'|'+p.sp;(g[k]=g[k]||[]).push(p);}
+  return COMPS=Object.values(g).map(a=>{const area=a.reduce((t,x)=>t+x.area,0);
+    return{lat:a[0].lat,lng:a[0].lng,date:a[0].sd,price:a[0].sp,area,ppsf:a[0].sp/area,zip:a[0].zip}});}
+function landMarket(p,now){now=now||Date.now();if(p.lat==null||!p.area)return null;
+  const pick=(test)=>{const v=[];for(const c of compList()){if(c.ppsf<3||c.ppsf>400||!test(c))continue;
+      const mo=Math.max(0,(now-Date.parse(c.date))/2629800000);if(mo>72)continue;
+      v.push([c.ppsf,Math.pow(.5,mo/24)])}return v};
+  let v=pick(c=>milesBetween(p.lat,p.lng,c.lat,c.lng)<=RADIUS_MI),where='within '+RADIUS_MI+' mi';
+  if(v.length<4){v=pick(c=>c.zip===p.zip);where='in '+p.zip}
+  if(v.length<4)return null;
+  const ppsf=weightedQuantile(v,CAUTIOUS);
+  return{resale:Math.round(ppsf*p.area/500)*500,sales:v.length,ppsf,where,basis:'land'};}
+function marketOf(p){const M=marketFor(p,ALLP);if(M.resale)return M;const lm=landMarket(p);return lm?Object.assign({},M,lm):M;}
+function rescore(){R=new Map();for(const p of P){if(ALLP&&!MK.has(p.id))MK.set(p.id,marketOf(p));R.set(p.id,scoreParcel(p,ST[p.id],S,ALLP?MK.get(p.id):null));}}
 const TIER_NAME={A:'Prime',B:'Strong',C:'Maybe',D:'Pass',P:'Public',Z:'Zoning?',X:'Not housing'};
 const STATUS={'':'Not contacted',queued:'Queued',emailed:'Emailed',sent:'Letter sent',called:'Called, no answer',voicemail:'Left voicemail',callback:'Call back',interested:'Interested',replied:'Replied',dead:'Not interested',wrong:'Wrong number',dnc:'Do not contact'};
 const CLOSED=['dead','wrong','dnc'];
@@ -760,11 +779,11 @@ function openParcel(id,keepMap){
     ${p.lat?`<section><h3>Street view</h3>${S.gkey?`<a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lng}" target="_blank" rel="noopener"><img class="sv" alt="Street view of ${esc(p.addr)}" src="https://maps.googleapis.com/maps/api/streetview?size=640x320&fov=85&location=${gq}&key=${encodeURIComponent(S.gkey)}"></a>`:''}<div class="links"><a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lng}" target="_blank" rel="noopener">Open Street View</a><a href="#" id="dZoom">Zoom map to lot</a></div>${S.gkey?'':'<div class="note" style="margin-top:6px">To show the street photo right here, add a Google Maps key under Assumptions.</div>'}</section>`:''}
     <section><h3>Bid ladder</h3>
       ${r.units?`<div class="ladder"><div class="step"><div class="l">Open at</div><div class="v">${money(r.open)}</div><div class="d">${S.openPct}% of ceiling</div></div><div class="step main"><div class="l">Target</div><div class="v">${money(r.target)}</div><div class="d">${money(r.walk-r.target)} under ceiling</div></div><div class="step"><div class="l">Ceiling</div><div class="v">${money(r.walk)}</div><div class="d">${r.capped?'keeps '+S.minMargin+'% profit':r.units+' × '+money(r.ppu)+' per unit'}</div></div></div>
-      <div class="note" style="margin-top:8px">${r.resale?`Builders pay about <b>${money(r.resale)}</b> for a lot like this nearby (${r.market.sales} sales). At the target bid that leaves <b class="${r.spread>=0?'up':'dn'}">${money(r.spread)}</b>.${r.capped?' Jake\'s rule allows '+money(r.jakeMax)+', but the ceiling is lowered to keep the minimum profit.':''}`:'Not enough nearby builder purchases to estimate a resale price.'}</div>`:`<div class="note">This lot is too small to carry a unit on its own, so there is no bid. It only matters as part of an assemblage.</div>`}
+      <div class="note" style="margin-top:8px">${r.resale?`${r.market.basis==='land'?`Builders rarely buy here, so this is priced from ${r.market.sales} recorded land sales ${r.market.where} at about $${Math.round(r.market.ppsf)} a sq ft: <b>${money(r.resale)}</b>.`:`Builders pay about <b>${money(r.resale)}</b> for a lot like this nearby (${r.market.sales} sales).`} At the target bid that leaves <b class="${r.spread>=0?'up':'dn'}">${money(r.spread)}</b>.${r.capped?' Jake\'s rule allows '+money(r.jakeMax)+', but the ceiling is lowered to keep the minimum profit.':''}`:'Not enough nearby builder purchases to estimate a resale price.'}</div>`:`<div class="note">This lot is too small to carry a unit on its own, so there is no bid. It only matters as part of an assemblage.</div>`}
       <label class="chk" style="margin-top:8px"><input type="checkbox" id="dLien" ${r.lien?'checked':''}> Tax lien on this lot (bid at ${money(S.lienPpu)} per unit)</label>
     </section>
     <section><h3>Key facts</h3><div class="facts">
-      ${[['Bed / bath','— (vacant land)'],['Stories','—'],['Zone',p.zone.replace(/^RM/,'RM-')],['Builders pay',r.resale?'~'+money(r.resale):'—'],['Builders nearby',r.market?r.market.builders+' in 2 yrs':'—'],['Lot size',sf(p.area)],['Frontage',ft(p.fr)],['Depth',ft(p.dp)],['By-right units',r.units]].map(f=>`<div class="fact"><div class="l">${f[0]}</div><div class="v">${esc(f[1])}</div></div>`).join('')}</div>
+      ${[['Bed / bath','— (vacant land)'],['Stories','—'],['Zone',p.zone.replace(/^RM/,'RM-')],[r.market&&r.market.basis==='land'?'Land sells for':'Builders pay',r.resale?'~'+money(r.resale):'—'],['Builders nearby',r.market?r.market.builders+' in 2 yrs':'—'],['Lot size',sf(p.area)],['Frontage',ft(p.fr)],['Depth',ft(p.dp)],['By-right units',r.units]].map(f=>`<div class="fact"><div class="l">${f[0]}</div><div class="v">${esc(f[1])}</div></div>`).join('')}</div>
       ${p.notes.length?`<div class="note" style="margin-top:8px">${esc(p.notes.join('. '))}.</div>`:''}
     </section>
     <section><h3>Why it scored ${r.score}${r.partial?' of '+r.maxScore:''}</h3>${r.why.map(w=>`<div class="bar"><div>${w.k}</div><div class="track">${w.max?`<div class="fill" style="width:${w.pts/w.max*100}%"></div>`:''}</div><div class="num r" style="text-align:right">${w.max?w.pts+'/'+w.max:'—'}</div><div class="why">${esc(w.t)}</div></div>`).join('')}
@@ -780,6 +799,12 @@ function openParcel(id,keepMap){
       <div class="rowf" style="margin-top:6px"><button class="btn sm" id="dNoteAdd" type="button">Add note</button><span class="note">Saved with the date${SERVER&&SERVER.user?' and your name':''}. Ctrl+Enter also saves.${sameOwner(p).length>1?' This owner holds '+sameOwner(p).length+' lots and they share one trail.':''}</span></div>
       ${logSection(p,'Nothing logged for this owner yet.')}
     </section>
+    <section><h3>History</h3><div class="box">
+      <div class="note" style="margin-bottom:6px">Last sale on the property record: ${p.sp?'<b>'+money(p.sp)+'</b>':'no price'}${p.sd?' on '+esc(p.sd):''}${p.hold!=null?' · held '+p.hold+' yrs':''}</div>
+      ${(p.history&&p.history.deeds||[]).length?`<div class="logl" style="max-height:190px">${p.history.deeds.map(d=>`<div><span class="muted">${esc(d.date)} · ${esc(d.type)}${d.price?' · <b>'+money(d.price)+'</b>':''}</span><br>${esc(d.from||'—')} → ${esc(d.to||'—')}</div>`).join('')}</div>`
+        :`<div class="note">${(p.records||{}).transfers?'The full list of recorded documents loads on the next <span class="num">python -m pipeline.run</span>.':'No deeds, mortgages or sheriff sales were found for this lot in the city transfer records.'}</div>`}
+      ${(p.history&&p.history.permits||[]).length?`<div class="note" style="margin:8px 0 4px">Permits</div><div class="logl" style="max-height:120px">${p.history.permits.map(d=>`<div><span class="muted">${esc(d.date)}${d.status?' · '+esc(d.status):''}</span><br>${esc(d.type||'Permit')}${d.who?' · '+esc(d.who):''}</div>`).join('')}</div>`:''}
+    </div></section>
     ${recs.length?`<section><h3>City records</h3>${recs.map(([k,v])=>`<div class="box" style="margin-bottom:6px"><div style="font-weight:600;margin-bottom:4px;text-transform:capitalize">${esc(k)}</div><dl class="kv">${Object.entries(v).map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(typeof b==='number'&&/owed|principal/i.test(a)?money(b):b===true?'Yes':b)}</dd>`).join('')}</dl></div>`).join('')}</section>`:''}
     ${p.adj.length?`<section><h3>Next-door lots on this list</h3><div class="links">${p.adj.map(a=>`<a href="#" data-go="${a.id}">${esc(a.addr)}${a.same?' (same owner)':''}</a>`).join('')}</div></section>`:''}
     <section><h3>Outreach</h3>
@@ -1180,7 +1205,8 @@ $('#btnExport').onclick=async()=>{
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([c.text],{type:'text/csv'}));a.download='jake-land-outreach-'+new Date().toISOString().slice(0,10)+'.csv';a.click();URL.revokeObjectURL(a.href);toast(c.n+' lots exported');
 };
 wirePanel();
-fetch('data/parcels.json').then(r=>r.json()).then(async d=>{P=d;OUT=await fetch('data/outlines.json').then(r=>r.ok?r.json():{}).catch(()=>({}));await loadBuyers();await syncServer();rescore();initMap();render(true);drawMap(true)}).catch(()=>{$('#rows').innerHTML='<div class="empty">Could not load data/parcels.json. Start the app with: python server.py</div>'});
+fetch('data/parcels.json').then(r=>r.json()).then(async d=>{P=d;OUT=await fetch('data/outlines.json').then(r=>r.ok?r.json():{}).catch(()=>({}));
+  COMPS=await fetch('data/comps.json').then(r=>r.ok?r.json():null).catch(()=>null);await loadBuyers();await syncServer();rescore();initMap();render(true);drawMap(true)}).catch(()=>{$('#rows').innerHTML='<div class="empty">Could not load data/parcels.json. Start the app with: python server.py</div>'});
 </script>
 </body>
 </html>

@@ -151,6 +151,19 @@ def from_registry(names, cache, tok, log=print, batch=40):
         except Exception as e:
             log(f"    FAILED: {str(e)[:220]}"); break
         raw += items[:2]
+        miss = [n for n, it in zip(chunk, items) if isinstance(it, dict) and it.get("type") == "no-match"]
+        if miss and len(miss) >= len(chunk) * 0.8:     # exact matching found almost nothing: retry on the bare name
+            try:
+                p2 = {"mode": "lookup", "companyNames": [key(n) for n in chunk], "matchType": "contains", "maxResultsPerSearch": 3}
+                r = S.post(f"{API}/acts/{ACTOR}/runs", headers=h, json=p2, timeout=60); run = r.json()["data"]
+                while run["status"] in ("READY", "RUNNING"):
+                    time.sleep(6); run = S.get(f"{API}/actor-runs/{run['id']}", headers=h, timeout=60).json()["data"]
+                items = S.get(f"{API}/datasets/{run['defaultDatasetId']}/items", headers=h,
+                              params={"format": "json", "clean": "true"}, timeout=120).json()
+                log(f"    batch {i//batch+1}: exact names matched nothing, retried on the bare name: "
+                    f"{sum(1 for it in items if isinstance(it, dict) and it.get('type') != 'no-match')} hits")
+                raw += items[:2]
+            except Exception as e: log(f"    loose retry failed: {str(e)[:160]}")
         by = {}
         for it in items:
             nm = next((it[k] for k in it if "name" in k.lower() and isinstance(it[k], str)), "")

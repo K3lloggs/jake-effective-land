@@ -16,6 +16,8 @@ def enrich(recs, log=print):
         for pid, g in groups.items():
             if pid not in by_id: continue
             out = {k: v for k, v in summarize(g).items() if v not in (None, '', False)}
+            for k in [k for k in out if k.startswith('_')]:     # full lists go to the lot's history, not the summary
+                by_id[pid].setdefault('history', {})[k[1:]] = out.pop(k)
             if out.pop('lien', False): by_id[pid]['lien'] = True
             by_id[pid]['records'][name] = out; hit += 1
         log(f"  {name:11} {len(rows):6} rows, {hit} parcels matched")

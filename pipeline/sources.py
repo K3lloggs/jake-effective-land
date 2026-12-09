@@ -35,15 +35,25 @@ def imm_dang(rows): return {"Imminently dangerous case": True}
 
 def permits(rows):
     last = max(rows, key=lambda r: str(r.get("permitissuedate") or ""))
+    hist = [{"date": str(r.get("permitissuedate") or "")[:10], "type": r.get("permitdescription") or r.get("permittype") or "",
+             "status": r.get("status") or "", "who": r.get("contractorname") or r.get("applicantname") or ""}
+            for r in sorted(rows, key=lambda r: str(r.get("permitissuedate") or ""), reverse=True)[:10]]
     return {"Permits on file": len(rows), "Latest permit": str(last.get("permitissuedate") or "")[:10] or None,
-            "Latest permit type": last.get("permitdescription") or last.get("permittype")}
+            "Latest permit type": last.get("permitdescription") or last.get("permittype"), "_permits": hist}
 
 def transfers(rows):
     rows = sorted(rows, key=lambda r: str(r.get("recording_date") or ""), reverse=True)
     r = rows[0]
     sheriff = [x for x in rows if "SHERIFF" in str(x.get("document_type", "")).upper()]
     mort = [x for x in rows if "MORTGAGE" in str(x.get("document_type", "")).upper() and "SATISF" not in str(x.get("document_type", "")).upper()]
-    return {"Recorded documents": len(rows), "Latest document": r.get("document_type"),
+    def price(x):   # the deed's stated price; the column has been named more than one way
+        for k in ("cash_consideration", "total_consideration", "adjusted_total_consideration"):
+            v = _n(x.get(k))
+            if v: return v
+        return None
+    hist = [{"date": str(x.get("recording_date") or x.get("display_date") or "")[:10], "type": x.get("document_type") or "",
+             "from": x.get("grantors") or "", "to": x.get("grantees") or "", "price": price(x)} for x in rows[:20]]
+    return {"_deeds": hist, "Recorded documents": len(rows), "Latest document": r.get("document_type"),
             "Latest document date": str(r.get("recording_date") or "")[:10] or None,
             "Latest grantor": r.get("grantors"), "Latest grantee": r.get("grantees"),
             "Mortgages recorded": len(mort), "Sheriff deeds": len(sheriff)}

@@ -10,6 +10,15 @@
   python -m pipeline.skiptrace --all                     every private owner in the three zips, LLCs included
   python -m pipeline.skiptrace --refresh                 ignore the cache and trace again
   python -m pipeline.skiptrace --renamed                 retrace only owners whose name the parser now reads differently
+  python -m pipeline.skiptrace --unmatched               go back over owners already traced where the result was nobody,
+                                                         or somebody else at the address, using the name lookups only
+
+Each owner gets up to four lookups, stopping as soon as the name on the result matches the owner:
+  1. the owner's name at the mailing address
+  2. the owner's name in the mailing city
+  3. and 4. variations: the two words the other way round when the record does not say which is the
+     surname, the name in Philadelphia when the mail goes elsewhere or to a PO box, and the co-owner
+A result whose name matches is never replaced by one that does not.
 
 Names are re-derived from the raw OPA owner field on every run, so a fix to clean.person() takes
 effect here without rebuilding parcels.json. For company-owned lots use pipeline.llc_people instead:
@@ -20,7 +29,7 @@ Only phones, emails and match quality are kept. Relatives, age and address histo
 """
 import argparse, csv, json, os, pathlib, re, time
 import requests
-from pipeline.clean import person, ENTITY
+from pipeline.clean import person, co_owner, ENTITY
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PARCELS = ROOT / "web" / "data" / "parcels.json"
@@ -117,6 +126,38 @@ def name_check(owner, found):
 def name_query(p):
     return "name", f"{traced_name(p)}; {p['mcity']}, {p['mst']} {p['mzip']}".strip()
 
+def variants(p):
+    """Other ways to look the same owner up, most likely first."""
+    place = f"{p['mcity']}, {p['mst']} {p['mzip']}".strip(); out = []
+    raw = [w for w in re.sub(r"[^A-Z' -]", " ", str(p["owner"]).upper().split("&")[0]).split() if w]
+    if len(raw) == 2 and "," not in p["owner"]:      # two words: OPA does not say which one is the surname
+        out.append(("name", f"{raw[0].capitalize()} {raw[1].capitalize()}; {place}"))
+    po = any(str(l).upper().startswith(("PO BOX", "P O BOX")) for l in p.get("mail") or [])
+    if str(p.get("mcity", "")).lower() != "philadelphia" or po:
+        out.append(("name", f"{traced_name(p)}; Philadelphia, PA"))
+    co = co_owner(p["owner"])
+    if co:
+        if len(co.split()) == 1: co = f"{co} {traced_name(p).split()[-1]}"
+        out.append(("name", f"{co}; {place}"))
+    return out
+
+def lookups(tok, chunk, todo, owners, people, cache, debug, names_only=False):
+    """Run the passes for one batch. Returns the owners that came back with anything."""
+    ok = lambda k: (cache.get(k) or {}).get("match") == "matched"
+    hit = set()
+    if not names_only: hit |= trace_batch(tok, {k: todo[k] for k in chunk}, owners, cache, debug)
+    ppl = [k for k in chunk if not people[k]["ent"]]
+    q = {k: name_query(people[k]) for k in ppl if not ok(k) and (names_only or todo[k][0] != "name")}
+    if q:
+        print(f"    {sum(ok(k) for k in chunk)} matched so far, trying {len(q)} by name and city")
+        hit |= trace_batch(tok, q, owners, cache, debug)
+    for n in (0, 1):
+        q = {k: v[n] for k in ppl if not ok(k) for v in [variants(people[k])] if len(v) > n}
+        if q:
+            print(f"    {sum(ok(k) for k in chunk)} matched so far, trying {len(q)} another way")
+            hit |= trace_batch(tok, q, owners, cache, debug)
+    return hit
+
 def trace_batch(tok, queries, owners, cache, debug):
     """queries: {owner_key: (field, text)}. Runs one actor call and files results into cache. Returns keys that hit."""
     payload = {"max_results": 1}; full, addr, names = {}, {}, {}
@@ -137,7 +178,10 @@ def trace_batch(tok, queries, owners, cache, debug):
         if not (c["phones"] or c["emails"]): continue
         c["actor_match"] = c["match"]; c["match"] = name_check(owners[k], c["found_name"]); c["via"] = queries[k][0]
         c["asked_for"] = queries[k][1].split("|")[-1].split(";")[0].strip()
-        cache[k] = c; hit.add(k)
+        hit.add(k)
+        old = cache.get(k) or {}
+        if (old.get("phones") or old.get("emails")) and c["match"] != "matched": continue   # keep what we had unless this one is the owner
+        cache[k] = c
     return hit
 
 def slim(item):
@@ -165,6 +209,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true"); ap.add_argument("--refresh", action="store_true")
     ap.add_argument("--all", action="store_true", help="every private owner in the target zips, any lot size, LLCs included")
     ap.add_argument("--include-nonres", action="store_true", help="also trace industrial, park, institutional and auto-commercial zoning (not housing sites)")
+    ap.add_argument("--unmatched", action="store_true", help="retry owners already traced whose result was empty or somebody else")
     ap.add_argument("--renamed", action="store_true", help="only owners whose name the parser now reads differently from the cached trace")
     a = ap.parse_args()
     if a.all: a.min_units, a.max_units, a.include_entities = 0, 10**6, True
@@ -177,7 +222,9 @@ def main():
         if not p.get("ent") and ENTITY.search(p["owner"]):
             orgs.add(p["owner"]); continue   # an organization the old regex missed: pipeline.llc_people handles these
         done = k in cache and (cache[k].get("phones") or cache[k].get("emails"))   # empty results are retried
-        if a.renamed:
+        if a.unmatched:
+            if p.get("ent") or k not in cache or cache[k].get("match") == "matched": continue
+        elif a.renamed:
             # p["name"] is what the parser produced when parcels.json was built. If it reads
             # differently now, the old query asked for the wrong person, result or not.
             if p.get("ent") or traced_name(p) == p["name"]: continue
@@ -187,7 +234,8 @@ def main():
         if a.renamed: cache.pop(k, None)
     if orgs: print(f"{len(orgs)} owners skipped as organizations, not people: run python -m pipeline.llc_people for those.")
     keys = list(todo)[: a.limit] if a.limit else list(todo)
-    print(f"{len(keys)} owners to trace ({len(cache)} already cached). Estimated cost about ${len(keys) * COST_PER_RESULT:.2f}.")
+    print(f"{len(keys)} owners to trace ({len(cache)} already cached). Estimated cost about ${len(keys) * COST_PER_RESULT:.2f}"
+          f" if the first lookup finds each one, up to ${len(keys) * COST_PER_RESULT * 3:.2f} with the extra name lookups.")
     if a.dry_run:
         for k in keys[:15]: print("   ", todo[k][0], "->", todo[k][1])
         if len(keys) > 15: print(f"    ... and {len(keys) - 15} more")
@@ -197,16 +245,12 @@ def main():
         chunk = keys[i:i + a.batch]
         print(f"  batch {i // a.batch + 1}: {len(chunk)} owners")
         try:
-            hit = trace_batch(tok, {k: todo[k] for k in chunk}, owners, cache, debug)
-            # second pass: owners the address lookup missed are retried by name and city
-            miss = [k for k in chunk if k not in hit and todo[k][0] != "name" and not people[k]["ent"]]
-            if miss:
-                print(f"    {len(hit)} found by address, retrying {len(miss)} by name")
-                hit |= trace_batch(tok, {k: name_query(people[k]) for k in miss}, owners, cache, debug)
+            hit = lookups(tok, chunk, todo, owners, people, cache, debug, names_only=a.unmatched)
         except Exception as e:
             print(f"  FAILED: {e}"); break
         for k in chunk:
-            if k not in hit: cache[k] = {"phones": [], "emails": [], "match": "no result", "traced": time.strftime("%Y-%m-%d")}
+            if k not in hit and not (cache.get(k, {}).get("phones") or cache.get(k, {}).get("emails")):
+                cache[k] = {"phones": [], "emails": [], "match": "no result", "traced": time.strftime("%Y-%m-%d")}
         CACHE.parent.mkdir(exist_ok=True); CACHE.write_text(json.dumps(cache, indent=1))
     if debug:
         (ROOT / "data" / "skiptrace_debug.json").write_text(json.dumps(debug, indent=1))

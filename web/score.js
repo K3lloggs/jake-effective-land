@@ -105,7 +105,8 @@ function scoreParcel(p, st, S, M) {
     : units === 0 ? 'Too small for a unit' : units + ' unit' + (units > 1 ? 's' : '') + ' ' + (basis || 'by right')) + ' · ' + sh.join(', '), partial);
 
   // 2. Room to sell
-  if (partial) add('profit', 0, resale ? 'Builders pay about ' + kd(resale) + ' nearby (' + M.sales + ' sales), but there is no bid to compare until the zoning is checked'
+  const pays = M && M.basis === 'land' ? 'Land nearby sells for about ' : 'Builders pay about ';
+  if (partial) add('profit', 0, resale ? pays + kd(resale) + ' nearby (' + M.sales + ' sales), but there is no bid to compare until the zoning is checked'
                                       : 'No bid until the zoning is checked', true);
   else if (!M) add('profit', 0.4, 'Builder sales data not loaded');
   else if (!resale) add('profit', 0.25, 'Too few nearby land sales to price it (' + M.sales + ')');
@@ -114,7 +115,7 @@ function scoreParcel(p, st, S, M) {
     // Profit only counts if the owner might say yes: the further our bid sits under what builders pay, the less likely a yes.
     const share = target / resale, realistic = clamp01((share - 0.2) / 0.5);   // 0 at a fifth of the going price, full at 70%
     add('profit', realistic * (0.5 * clamp01(spread / resale / 0.4) + 0.5 * clamp01(spread / 80000)),
-      'Builders pay about ' + kd(resale) + ' nearby (' + M.sales + ' sales). Our ' + kd(target) + ' target leaves ' + kd(spread)
+      pays + kd(resale) + ' nearby (' + M.sales + ' sales). Our ' + kd(target) + ' target leaves ' + kd(spread)
       + (share < 0.35 ? ', but that bid is only ' + Math.round(share * 100) + '% of the going price, so the owner is unlikely to take it' : '')
       + (capped ? '. Bid capped to keep ' + S.minMargin + '% profit' : ''));
   }
