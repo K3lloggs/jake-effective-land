@@ -8,6 +8,14 @@ ZIPS = ["19102", "19103", "19104", "19106", "19107", "19118",
 #   Set ZONING = None to pull every vacant lot whatever its zoning. Useful for seeing the whole
 #   inventory, but anything without a unit rule gets no bid ladder and is capped at a score of 15.
 #   Run `python -m pipeline.scope --zones` first to see which unmodeled codes actually have volume.
+# Some zips have almost no RM-1, so these codes are pulled there as well. Each has a unit rule in
+# web/score.js (ZONE_RULES); CMX-3/4/5 unit counts are estimates from floor area, not by-right counts.
+ZONING_BY_ZIP = {
+    "19102": ["CMX4", "CMX5"],
+    "19103": ["CMX3", "CMX4", "CMX5", "RSA5"],
+    "19106": ["CMX3", "CMX4", "CMX5", "RSA5"],
+    "19118": ["RSD1", "RSD2", "RSD3", "RSA1", "RSA2", "RSA3"],
+}
 ZONING = ["RM1"]      # Jake buys RM-1. Add "RM2" here to include it; None pulls every zoning code.
 # The zoning codes that have a unit rule, kept here for reference. Put this list back in place of
 # None to narrow the pull again:

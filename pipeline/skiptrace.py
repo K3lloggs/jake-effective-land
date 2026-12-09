@@ -41,19 +41,26 @@ def token():
 # Mirrors zoneRule() and unitsFor() in web/score.js. Keep the two in step: the RM-1 density
 # formula does not apply to a single-family or a mixed-use code, and selecting on it would spend
 # money tracing lots the scorer will not bid on.
-RM1_LIKE = {"RM1", "RM2"}
 NON_RESIDENTIAL = re.compile(r"^(I[123]|IP|SP[A-Z]*|CA[12])$")
+LOT_MIN = {"RSD1": 10000, "RSD2": 7800, "RSD3": 5000, "RSA1": 5000, "RSA2": 3150, "RSA3": 2250,
+           "RSA4": 1620, "RSA5": 960, "RSA6": 700}
+PER_UNIT = {"CMX2": 480, "CMX2.5": 360}
+FAR = {"CMX3": 5, "CMX4": 5, "CMX5": 12}
+RSA5_1440_ZIPS = {"19118", "19127"}
 
 def zone_key(z): return re.sub(r"[^A-Z0-9.]", "", str(z or "").upper())
 
-def units(a, zone=None):
+def units(a, zone=None, zip5=None):
     if not a or a < 360: return 0
-    z = zone_key(zone)
     if zone is not None:
-        if z in RM1_LIKE: pass
-        elif re.match(r"^(RSA|RSD)\d+$", z): return 1
-        elif re.match(r"^RTA\d+$", z): return 2 if a >= 720 else 1
-        else: return 0           # no unit rule for this code, so the scorer makes no bid either
+        z = zone_key(zone)
+        if z in LOT_MIN:
+            mn = 1440 if z == "RSA5" and str(zip5 or "") in RSA5_1440_ZIPS else LOT_MIN[z]
+            return max(1, int(a // mn))
+        if z == "RTA1": return 2 * max(1, int(a // 2250)) if a >= 720 else 1
+        if z in PER_UNIT: return max(1, int(a // PER_UNIT[z]))
+        if z in FAR: return max(1, int(a * FAR[z] // 1000))
+        if z not in ("RM1", "RM2"): return 0     # no unit rule for this code, so the scorer makes no bid either
     return int(min(a, 1440) // 360 + max(a - 1440, 0) // 480)
 
 def owner_key(p):
@@ -77,7 +84,7 @@ def select(parcels, a):
             ids = {r["opa"].zfill(9) for r in csv.DictReader(f)}
         pool = [p for p in parcels if p["id"] in ids and not p["pub"]]
     else:
-        pool = [p for p in parcels if not p["pub"] and a.min_units <= units(p["area"], p.get("zone")) <= a.max_units]
+        pool = [p for p in parcels if not p["pub"] and a.min_units <= units(p["area"], p.get("zone"), p.get("zip")) <= a.max_units]
     if not a.include_entities: pool = [p for p in pool if not p["ent"]]
     if not a.include_nonres:
         pool = [p for p in pool if not NON_RESIDENTIAL.match(zone_key(p.get("zone")))]

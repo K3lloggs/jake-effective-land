@@ -66,10 +66,16 @@ def s(v):
     if isinstance(v, float) and v == int(v): v = int(v)
     return str(v).strip()
 
+def zone_ok(zip5, zone):
+    """Is this zoning code wanted in this zip? config.ZONING everywhere, plus the per-zip extras."""
+    if config.ZONING is None: return True
+    z = s(zone).replace('-', '').upper()
+    return z in config.ZONING or z in getattr(config, 'ZONING_BY_ZIP', {}).get(s(zip5)[:5], [])
+
 def is_target(r):
     return (s(r.get('zip_code'))[:5] in config.ZIPS
             # a blank code is let through here: pipeline.zoning_fill looks it up, then run.py narrows
-            and (config.ZONING is None or not s(r.get('zoning')) or s(r.get('zoning')).replace('-', '') in config.ZONING)
+            and (not s(r.get('zoning')) or zone_ok(r.get('zip_code'), r.get('zoning')))
             and s(r.get('category_code')) in config.LAND_CATEGORY_CODES
             and s(r.get('building_code_description')).upper() not in config.EXCLUDE_DESCRIPTIONS)
 

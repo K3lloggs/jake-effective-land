@@ -7,7 +7,7 @@
 import argparse, csv, json, datetime as dt, pathlib
 import config
 from pipeline import fetch
-from pipeline.clean import clean, is_target
+from pipeline.clean import clean, is_target, zone_ok
 from pipeline.enrich import enrich
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -49,7 +49,7 @@ def main():
         from pipeline.zoning_fill import fill
         fill(recs)
     if config.ZONING is not None:   # narrow only now, so a blank that turns out to be RM-1 is kept
-        recs = [r for r in recs if str(r.get("zone") or "").replace("-", "") in config.ZONING]
+        recs = [r for r in recs if r.get("zone") and zone_ok(r["zip"], r["zone"])]
     print(f"{len(recs)} target parcels")
     if not a.no_enrich and not a.from_csv:
         print("Cross-referencing..."); enrich(recs)

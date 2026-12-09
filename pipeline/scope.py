@@ -16,7 +16,7 @@ from pipeline.fetch import carto
 
 # Mirrors zoneRule() in web/score.js. Keep the two in step: a code the scorer can size must
 # report as modeled here, whatever config.ZONING happens to be set to.
-MODELED_EXACT = {"RM1", "RM2"}
+MODELED_EXACT = {"RM1", "RM2", "CMX2", "CMX2.5", "CMX3", "CMX4", "CMX5"}
 def modeled(z):
     return z in MODELED_EXACT or bool(re.match(r"^(RSA|RSD|RTA)\d+$", z or ""))
 

@@ -14,40 +14,57 @@ const LABELS = { fit: 'Right size', profit: 'Room to sell', demand: 'Sells fast'
 const BK = 4, YK = 3;                                         // demand levels off around these counts
 const TIERS = { A: 65, B: 52, C: 40 };                     // Prime, Strong, Maybe. Below Maybe is Pass.
 
-// How many units a lot holds by right, by zoning code. Only codes whose rule has actually been
-// checked are listed. An unlisted code returns 0, which caps the score and keeps the lot out of the
-// call queue, rather than inventing a bid from RM-1 math that does not apply to it.
-//   rm1  the RM-1 density formula below
-//   one  single-family: RSA is attached, RSD is detached
-//   two  two-family attached
+// How many units a lot holds, by zoning code. Figures are from the city's Zoning Quick Guide
+// (February 2026). An unlisted code returns 0: no unit count, no bid, rather than a made-up one.
+//   rm1   RM-1 density: one unit per 360 sf for the first 1,440 sf, then one per 480 sf
+//   lot   single-family (RSA attached, RSD detached): one house per minimum lot area, so a large
+//         lot counts the houses it could hold once subdivided
+//   two   RTA-1 two-family: two units per 2,250 sf lot
+//   per   CMX-2 and CMX-2.5: a fixed lot area per unit
+//   far   CMX-3/4/5: no unit cap in the code, only a floor area ratio. Units are ESTIMATED as
+//         allowed floor area / 1,000 sf (an 800 sf unit at 80% efficiency). Not a by-right count.
 const ZONE_RULES = {
-  RM1: 'rm1',
-  RM2: 'rm1'             // denser than RM-1 in reality, so this unit count is a floor, not the cap
+  RM1: { kind: 'rm1' },
+  RM2: { kind: 'rm1' },         // denser than RM-1 in reality, so this unit count is a floor
+  RSD1: { kind: 'lot', min: 10000 }, RSD2: { kind: 'lot', min: 7800 }, RSD3: { kind: 'lot', min: 5000 },
+  RSA1: { kind: 'lot', min: 5000 }, RSA2: { kind: 'lot', min: 3150 }, RSA3: { kind: 'lot', min: 2250 },
+  RSA4: { kind: 'lot', min: 1620 }, RSA5: { kind: 'lot', min: 960 }, RSA6: { kind: 'lot', min: 700 },
+  RTA1: { kind: 'two', min: 2250 },
+  CMX2: { kind: 'per', per: 480 }, 'CMX2.5': { kind: 'per', per: 360 },
+  CMX3: { kind: 'far', far: 5 }, CMX4: { kind: 'far', far: 5 }, CMX5: { kind: 'far', far: 12 }
 };
+// RSA-5 needs 1,440 sf a lot in Council Districts 4, 6, 8, 9 and 10, which here means these zips.
+const RSA5_1440_ZIPS = ['19118', '19127'];
 const zoneKey = z => String(z || '').replace(/-/g, '').toUpperCase();
-// RSA and RSD are single-family by right whatever the number, RTA is two-family, so match the
-// family rather than listing every variant: the city's data carries RSA-1 through RSA-6 already.
-function zoneRule(zone) {
-  const z = zoneKey(zone);
-  if (ZONE_RULES[z]) return ZONE_RULES[z];
-  if (/^(RSA|RSD)\d+$/.test(z)) return 'one';
-  if (/^RTA\d+$/.test(z)) return 'two';
-  return null;
+function zoneRule(zone, zip) {
+  const z = zoneKey(zone), r = ZONE_RULES[z];
+  if (!r) return null;
+  if (z === 'RSA5' && RSA5_1440_ZIPS.includes(String(zip || ''))) return { kind: 'lot', min: 1440 };
+  return r;
 }
-const zoneModeled = z => !!zoneRule(z);
+const zoneModeled = (z, zip) => !!zoneRule(z, zip);
+// How sure the unit count is, in the words the app shows next to it.
+function unitBasis(zone, zip, units) {
+  const r = zoneRule(zone, zip); if (!r) return '';
+  if (r.kind === 'far') return 'estimated from allowed floor area';
+  if (r.kind === 'lot' || r.kind === 'two') return units > (r.kind === 'two' ? 2 : 1) ? 'if subdivided' : 'by right';
+  return 'by right';
+}
 // Zones where housing is not a by-right use at all: heavy industrial, parks and open space,
 // institutional, auto-oriented commercial. OPA calls these vacant land, but they are not
 // development sites, so they are listed and never ranked. ICMX and IRMX are deliberately absent:
 // both allow residential, so they are scored on what we can measure instead.
 const NON_RESIDENTIAL = /^(I[123]|IP|SP[A-Z]*|CA[12])$/;
 
-function unitsFor(a, rule, zone) {
+function unitsFor(a, rule, zone, zip) {
   if (!a || a < 360) return 0;
   // zone undefined means an older caller that predates zoning codes: keep the RM-1 behavior.
-  const kind = zone === undefined ? 'rm1' : zoneRule(zone);
-  if (!kind) return 0;
-  if (kind === 'one') return 1;
-  if (kind === 'two') return a >= 720 ? 2 : 1;
+  const r = zone === undefined ? { kind: 'rm1' } : zoneRule(zone, zip);
+  if (!r) return 0;
+  if (r.kind === 'lot') return Math.max(1, Math.floor(a / r.min));
+  if (r.kind === 'two') return a >= 720 ? 2 * Math.max(1, Math.floor(a / r.min)) : 1;
+  if (r.kind === 'per') return Math.max(1, Math.floor(a / r.per));
+  if (r.kind === 'far') return Math.max(1, Math.floor(a * r.far / 1000));
   if (rule === 'overlay') { if (a < 1440) return Math.min(2, Math.floor(a / 360)); if (a < 1920) return 3; return 3 + Math.floor((a - 1919) / 480); }
   return Math.floor(Math.min(a, 1440) / 360) + Math.floor(Math.max(a - 1440, 0) / 480);
 }
@@ -58,13 +75,14 @@ const kd = n => '$' + Math.round(n / 1000) + 'k';
 // p: parcel. st: manual overrides ({lien}). S: settings. M: market around the lot from marketFor(), or null if not loaded.
 function scoreParcel(p, st, S, M) {
   const lien = (st && st.lien != null) ? !!st.lien : !!p.lien;
-  const units = unitsFor(p.area, S.rule, p.zone || ''), ppu = lien ? S.lienPpu : S.ppu;
+  const units = unitsFor(p.area, S.rule, p.zone || '', p.zip), ppu = lien ? S.lienPpu : S.ppu;
   const nonres = NON_RESIDENTIAL.test(zoneKey(p.zone));
   const unzoned = !nonres && units === 0 && p.area >= 360;   // big enough, but its zoning code has no rule yet
   // Size and profit both reduce to units, so neither can be judged without a unit rule. Demand and
   // the seller do not depend on zoning at all, so they are scored normally and the lot is ranked on
   // them, against the smaller total those two parts are worth.
   const partial = unzoned || nonres;
+  const basis = unitBasis(p.zone, p.zip, units), est = basis.indexOf('estimated') === 0;
   const jakeMax = units * ppu;                                              // Jake's rule
   const resale = M && M.resale ? M.resale : null;
   const marginMax = resale ? r500(resale * (1 - S.minMargin / 100)) : null;  // highest bid that still leaves the minimum profit
@@ -81,10 +99,10 @@ function scoreParcel(p, st, S, M) {
   let shape = 0; const sh = [];
   if (p.fr >= 16) { shape += 0.6; sh.push(p.fr + ' ft wide'); } else if (p.fr >= 14) { shape += 0.35; sh.push(p.fr + ' ft wide, tight'); } else if (p.fr) sh.push('narrow, ' + p.fr + ' ft'); else { shape += 0.15; sh.push('width unknown'); }
   if (p.shape === 'E') { shape += 0.4; sh.push('rectangular'); } else if (p.shape === 'A') { shape += 0.2; sh.push('irregular'); } else sh.push('odd shape');
-  add('fit', 0.75 * uf + 0.25 * shape, (units === 4 ? '4 units by right, the sweet spot'
+  add('fit', 0.75 * uf + 0.25 * shape, (units === 4 && basis === 'by right' ? '4 units by right, the sweet spot'
     : nonres ? (p.zone || 'This zoning') + ' is not zoned for housing by right'
     : unzoned ? 'Zoning ' + (p.zone || 'unknown') + ' has no unit rule yet, so units are unknown'
-    : units === 0 ? 'Too small for a unit' : units + ' unit' + (units > 1 ? 's' : '') + ' by right') + ' · ' + sh.join(', '), partial);
+    : units === 0 ? 'Too small for a unit' : units + ' unit' + (units > 1 ? 's' : '') + ' ' + (basis || 'by right')) + ' · ' + sh.join(', '), partial);
 
   // 2. Room to sell
   if (partial) add('profit', 0, resale ? 'Builders pay about ' + kd(resale) + ' nearby (' + M.sales + ' sales), but there is no bid to compare until the zoning is checked'
@@ -135,6 +153,7 @@ function scoreParcel(p, st, S, M) {
   if (overpaid) tags.push('Recent buyer');
   if (same) tags.push('Assemblage');
   if (unzoned) tags.push('Zoning not modeled');
+  if (est) tags.push('Units estimated');
   if (nonres) tags.push('Not zoned for housing');
   if (p.pub) total = Math.min(total, 20);
   if (units === 0 && !partial) total = Math.min(total, 15);   // genuinely too small to hold a unit
@@ -144,6 +163,6 @@ function scoreParcel(p, st, S, M) {
   const tier = nonres ? 'X' : p.pub ? 'P' : unzoned ? 'Z'
     : total >= TIERS.A ? 'A' : total >= TIERS.B ? 'B' : total >= TIERS.C ? 'C' : 'D';
   return { units, ppu, jakeMax, ceiling, capped, open, target, walk: ceiling, resale, spread, market: M || null,
-    score: total, maxScore, partial, tier, why, tags, lien, unzoned, nonres };
+    score: total, maxScore, partial, tier, why, tags, lien, unzoned, nonres, basis, est };
 }
-if (typeof module !== 'undefined') module.exports = { DEFAULTS, WEIGHTS, LABELS, TIERS, ZONE_RULES, zoneRule, zoneModeled, unitsFor, scoreParcel };
+if (typeof module !== 'undefined') module.exports = { DEFAULTS, WEIGHTS, LABELS, TIERS, ZONE_RULES, zoneRule, zoneModeled, unitBasis, unitsFor, scoreParcel };

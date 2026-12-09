@@ -690,7 +690,7 @@ function render(listOnly){
   $('#rows').innerHTML=hit+(a.length?a.map((p,i)=>{const r=R.get(p.id),s=(ST[p.id]||{}).status||'',e=edge(p,r),nlog=ownerLog(p).length;
     return `<button class="row${p.id===SELID?' sel':''}" data-id="${p.id}" data-i="${i}">
       <div class="c-score"><span class="pill t-${r.tier}">${r.score}<small>${r.tier}</small></span></div>
-      <div class="c-main"><div class="l1"><span class="a1">${esc(p.addr)}</span>${r.tags.filter(t=>t!=='Public owner').slice(0,2).map(t=>`<span class="tag ${t==='Tax lien'?'lien':t==='Assemblage'?'asm':''}">${t==='Tax lien'?'Lien':t==='Assemblage'?'Asm':t==='Recent buyer'?'Recent':t==='Zoning not modeled'?'Zone?':'Exempt'}</span>`).join('')}<span class="tgt num">${r.units?money(r.target):'—'}</span></div>
+      <div class="c-main"><div class="l1"><span class="a1">${esc(p.addr)}</span>${r.tags.filter(t=>t!=='Public owner').slice(0,2).map(t=>`<span class="tag ${t==='Tax lien'?'lien':t==='Assemblage'?'asm':''}">${t==='Tax lien'?'Lien':t==='Assemblage'?'Asm':t==='Recent buyer'?'Recent':t==='Zoning not modeled'?'Zone?':t==='Units estimated'?'Est.':'Exempt'}</span>`).join('')}<span class="tgt num">${r.units?money(r.target):'—'}</span></div>
         <div class="l2 num">${esc(p.zone.replace(/^RM/,'RM-'))} · ${p.area==null?'—':Math.round(p.area).toLocaleString()} sf · ${p.fr==null?'—':(+p.fr.toFixed(1))+"'"} · <span style="${r.units===4?'color:var(--accent);font-weight:700':''}">${r.units}u</span> · ${r.resale?'sells ~$'+Math.round(r.resale/1000)+'k':'no price yet'} · <span class="${e==null?'muted':e>=0?'up':'dn'}">${e==null?'—':kdol(e)}</span></div>
         <div class="l3">${esc(p.name)}${phonesOf(p).length||emailOf(p)?` · <span class="num up">${esc((phonesOf(p)[0]||{}).number||emailOf(p)||'')}</span>`:''}</div></div>
       <div class="c-dot"><span class="star${watched(p.id)?' on':''}" data-watch="${p.id}" role="button" tabindex="-1" title="${watched(p.id)?'Remove from watchlist':'Add to watchlist'}">&#9733;</span><span class="dot s-${s}" title="${esc(STATUS[s]+(nlog?' · '+nlog+' logged':''))}"${nlog?' data-log':''}></span></div>
@@ -911,7 +911,7 @@ function drawMap(fit){if(!MAP)return;GP.clearLayers();GD.clearLayers();SHAPES.cl
     (TOUCH?ly:ly.bindTooltip(tip,{sticky:true,className:'tip',direction:'top',offset:[0,-6]})).on('click',()=>openParcel(p.id));
     GP.addLayer(ly);}
   for(const p of set){if(!p.lat&&!OUT[p.id])continue;const r=R.get(p.id),st=shapeStyle(p,r,false),e=edge(p,r);
-    const tip=`<b>${esc(p.addr)}</b> · ${r.score} ${TIER_NAME[r.tier]}<br>${r.partial?esc(p.zone||'zoning unknown')+' · units unknown':r.units+' units · target '+money(r.target)} ${r.resale?' · sells ~$'+Math.round(r.resale/1000)+'k':''}${e==null?'':' · '+kdol(e)}<br>${esc(p.name)}${r.lien?' · tax lien':''}`;
+    const tip=`<b>${esc(p.addr)}</b> · ${r.score} ${TIER_NAME[r.tier]}<br>${r.partial?esc(p.zone||'zoning unknown')+' · units unknown':esc(p.zone)+' · '+r.units+' units'+(r.est?' (est.)':'')+' · target '+money(r.target)} ${r.resale?' · sells ~$'+Math.round(r.resale/1000)+'k':''}${e==null?'':' · '+kdol(e)}<br>${esc(p.name)}${r.lien?' · tax lien':''}`;
     const mk=ly=>(TOUCH?ly:ly.bindTooltip(tip,{sticky:true,className:'tip',direction:'top',offset:[0,-6]})).on('click',()=>openParcel(p.id));
     const o={};
     if(p.lat){o.dot=mk(L.circleMarker([p.lat,p.lng],Object.assign({radius:(r.tier==='A'?6:4.5)+(TOUCH?1.5:0)},st,{fillOpacity:.85,weight:r.lien?2:1})));GD.addLayer(o.dot);pts.push([p.lat,p.lng])}
@@ -1019,7 +1019,7 @@ function points(p,r){const a=[];const tx=(p.records||{}).tax,vi=(p.records||{}).
   if(vi&&vi['Open violations'])a.push(vi['Open violations']+' open code violations on the lot');
   if(p.oos||p.ooc)a.push('Lives in '+p.mcity+', '+p.mst+': not local to the lot');
   const others=sameOwner(p).length-1;if(others>0)a.push('Owns '+others+' other lot'+(others>1?'s':'')+' on the list. Ask about all of them.');
-  a.push('Lot is '+sf(p.area)+', '+ft(p.fr)+' frontage'+(r.units?', '+r.units+' units by right.':'. Zoning is '+(p.zone||'not on the city record')+', so unit count still needs checking: ask what they want for it.'));return a;}
+  a.push('Lot is '+sf(p.area)+', '+ft(p.fr)+' frontage'+(r.units?', '+r.units+' units '+(r.basis||'by right')+'.':'. Zoning is '+(p.zone||'not on the city record')+', so unit count still needs checking: ask what they want for it.'));return a;}
 function deskQueue(){return `<div class="dq">${DQ.map((q,i)=>`<button data-i="${i}" class="${i===DI?'cur':''}"><span class="pill t-${R.get(q.id).tier}">${R.get(q.id).score}</span><span class="q1">${esc(q.addr)}<br><span class="muted">${esc(q.name)}</span></span></button>`).join('')}</div>`}
 function deskMain(){const p=DQ[DI];if(!p)return '<div class="dmain"></div>';
   const r=R.get(p.id),ph=phonesOf(p),rc=reach(p)||{name:p.name,label:'',matched:true},first=rc.name.split(' ')[0];
